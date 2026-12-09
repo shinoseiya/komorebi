@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<title>こもれびの庭 開発用ブラウザ試験</title>
+<style>
+  body { font: 15px system-ui; margin: 12px; }
+  iframe { height: 700px; width: min(390px, 100%); border: 1px solid #ddd; }
+  pre { white-space: pre-wrap; }
+</style>
+<h1>こもれびの庭 開発用ブラウザ試験</h1>
+<p>試験データをこのローカルサーバーの保存領域に記録します。</p>
+<button type="button" id="run">試験を開始</button>
+<pre id="log" aria-live="polite"></pre>
+<div id="game"></div>
+<script>
+const log = document.getElementById('log');
+const game = document.getElementById('game');
+const scope = '/preview/komorebi/';
+const key = 'komorebi.progress.v61';
+const assert = (pass, description) => { if (!pass) throw Error(description); };
+const report = async line => {
+  log.textContent += line + '\n';
+  await setup('test:' + line);
+};
+const setup = state => fetch('/qa-config', { method: 'POST', body: state });
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+async function until(check, description, timeout = 30000) {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    const result = await check();
+    if (result) return result;
+    await new Promise(resolve => setTimeout(resolve, 120));
+  }
+  throw Error(description);
+}
+async function open(path) {
+  const frame = document.createElement('iframe');
+  frame.title = 'こもれびの庭 試験画面';
+  frame.src = path;
+  game.replaceChildren(frame);
+  await until(() => frame.contentWindow.__breedBoot63?.ready, 'ゲーム初期化 ' + path);
+  return frame.contentWindow;
+}
+function snapshot(w) {
+  return JSON.parse(JSON.stringify(w.__saveTest.snapshot()));
+}
+function stable(save) {
+  return {
+    cats: save.companions.map(({ id, traits, genome, lineage }) => ({ id, traits, genome, lineage })),
+    main: [save.lifetime.socialId, save.lifetime.genome, save.lifetime.memorials],
+    pending: [save.breeding.pending?.childId, save.breeding.pending?.genome],
+    photos: save.album78, collection: save.collection,
+  };
+}
+
+document.getElementById('run').addEventListener('click', async event => {
+  event.target.disabled = true;
+  try {
+    await setup('base');
+    const base = await open('/baseline.html');
+    const read = expression => base.eval(expression);
+    await report('Ver.79 起動・描画方式 ' + (read('Boolean(gl)') ? 'WebGL' : '2D'));
+    assert(read('canvas.width > 0 && canvas.height > 0'), '初期描画');
+    const sample = read(`(() => {
+      $('multiName').value = '試験の猫';
+      if (!multiAdopt()) throw Error('2頭目の迎え入れ');
+      $('k68photo').click();
+      const valid = saveSnapshot();
+      return JSON.stringify(valid);
+    })()`);
+    const backup = JSON.parse(sample);
+    assert(backup.companions.length === 1 && backup.album78.length === 1, 'Ver.79の猫・写真入りバックアップ');
+    await report('Ver.79 2頭飼育と写真を含むJSONスナップショット');
+    let w = await open(scope);
+    assert(!w.__breedBoot63.failed, 'PWA初期化時のJavaScriptエラー');
+    const reg = await until(() => navigator.serviceWorker.getRegistration(scope).then(r => r?.active && r),
+      'Service Worker 初回有効化');
+    const name = (await caches.keys()).find(key => key.startsWith('komorebi:app-shell:' + reg.scope));
+    assert(name && (await (await caches.open(name)).keys()).some(req => req.url.endsWith('nakama-sdk.js')),
+      '初回キャッシュ');
+    const manifest = await fetch(scope + 'manifest.webmanifest').then(response => response.json());
+    assert(manifest.display === 'standalone' && manifest.start_url === './', 'Manifest');
+    await report('子ディレクトリーのPWA 初期化、Manifest、有効なService Workerとキャッシュ');
+    const upload = w.document.getElementById('saveImport');
+    w.confirm = () => true;
+    const files = new w.DataTransfer();
+    files.items.add(new w.File([sample], 'ver79-backup.json', { type: 'application/json' }));
+    upload.files = files.files;
+    upload.dispatchEvent(new w.Event('change'));
+    await until(() => same(stable(snapshot(w)), stable(backup)) &&
+      same(stable(JSON.parse(localStorage.getItem(key))), stable(backup)), 'JSON復元と保存項目の照合');
+    assert(w.__saveTest.write(), 'PWA保存');
+    const expected = stable(JSON.parse(localStorage.getItem(key)));
+    await report('Ver.79のJSON復元と端末への保存（猫ID、遺伝、アルバム、家具）');
+
+    await setup('blocked');
+    w = await open(scope + '?offline-test=1');
+    assert(!!w.navigator.serviceWorker.controller, 'オフライン相当の再起動での制御');
+    assert(same(stable(snapshot(w)), expected), 'オフライン起動後の保存内容');
+    await report('配信元が503の状態で再起動・保存内容を復元');
+
+    await setup('broken');
+    await reg.update().catch(() => {});
+    await until(() => !reg.installing && !reg.waiting, '不完全な更新の見送り');
+    assert((await caches.keys()).includes(name), '失敗した更新が旧キャッシュを保持');
+    await report('更新用ファイル欠落時に旧キャッシュを保持');
+    await setup('updated');
+    await reg.update();
+    await until(() => reg.waiting, '完全な更新が待機中になる');
+    assert(!w.document.querySelector('[name=qa-release]'), 'プレイ中の画面は旧版');
+    const prepare = w.document.getElementById('komorebiPrepareUpdate');
+    await until(() => !prepare.hidden, '更新通知');
+    prepare.click();
+    assert(w.document.getElementById('komorebiPwaNote').textContent.includes('端末に保存しました'), '更新前の保存');
+    game.replaceChildren();
+    await until(async () => !(await navigator.serviceWorker.getRegistration(scope))?.waiting, '旧画面を閉じた後の有効化');
+    w = await open(scope);
+    assert(!!w.document.querySelector('[name=qa-release]'), '更新版で再起動');
+    assert(same(stable(snapshot(w)), expected), '更新後の保存内容');
+    await report('版の更新を待機・保存して画面を閉じて再起動・育成データ維持');
+
+    const params = new URLSearchParams({ bbs: 'https://bbs-aruka-proxy.seiya-shino.workers.dev',
+      session_id: 'a'.repeat(48), ticket: 'b'.repeat(64), game_id: '10', game_version: '1.0.0',
+      game_code: 'komorebi', protocol_version: '1' });
+    w = await open(scope + '#' + params);
+    await until(() => !w.document.getElementById('komorebiBbsReturn').hidden, 'BBS復帰操作');
+    assert(w.location.hash === '' && same(stable(snapshot(w)), expected), 'BBS起動で同じ育成データ');
+    w = await open(scope + '#ticket=invalid');
+    await until(() => !w.document.getElementById('komorebiBbsReopen').hidden, '不正なBBS起動');
+    assert(w.document.getElementById('komorebiBbsReturn').hidden && same(stable(snapshot(w)), expected), '不正起動でも通常育成');
+    await report('Ver.2.2形式の模擬起動と不正な起動情報、同じ育成データ');
+    await report('PASS');
+  } catch (error) {
+    await report('FAIL ' + error.message);
+  }
+});
+</script>
+</html>

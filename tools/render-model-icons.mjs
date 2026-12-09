@@ -8,7 +8,22 @@ const data = JSON.parse(/^const data=(\{.*\})\s*;?$/m.exec(html)[1]);
 const renderer = /^function softwareCat\([\s\S]*?^\}/m.exec(html)[0];
 const decode = (key, type) =>
   new type(Uint8Array.from(Buffer.from(data[key], 'base64')).buffer);
-const P = decode('v', Float32Array);
+const V = decode('v', Float32Array);
+// Bring the icon camera closer to eye level while preserving the face texture coordinates.
+function tiltModel(values, center) {
+  const angle = Math.PI / 9;
+  const cosine = Math.cos(angle);
+  const sine = Math.sin(angle);
+  const tilted = values.slice();
+  for (let i = 0; i < tilted.length; i += 3) {
+    const y = values[i + 1] - center;
+    const z = values[i + 2];
+    tilted[i + 1] = center + cosine * y + sine * z;
+    tilted[i + 2] = cosine * z - sine * y;
+  }
+  return tilted;
+}
+const P = tiltModel(V, 0.89);
 const nv = data.count;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const smooth = (a, b, x) => {
@@ -21,13 +36,13 @@ const pixels = new Uint32Array(size * size).fill(background);
 const scratch = Object.fromEntries(['sx','sy','sz','vl','rr','gg','bb']
   .map(name => [name, new Float32Array(nv)]));
 const render = runInNewContext(renderer + '\nsoftwareCat', {
-  P, V: P, nv, clamp, smooth, DN: decode('n', Float32Array), F: decode('f', Uint16Array),
+  P, V, nv, clamp, smooth, DN: tiltModel(decode('n', Float32Array), 0), F: decode('f', Uint16Array),
   COL: Float32Array.from(decode('c', Uint8Array), value => value / 255),
   TEX: decode('tex', Uint8Array), TD: data.texSize, blinkAmount: 0,
-  yaw: 0.04, posX: -0.04, posZ: -0.21, ...scratch,
+  yaw: 0.10, posX: -0.09, posZ: 0, ...scratch,
   db: new Float32Array(size * size).fill(-Infinity),
 });
-render(size, size, 800, pixels, false, false);
+render(size, size, 450, pixels, false, false);
 
 function chunk(type, payload) {
   const result = Buffer.alloc(12 + payload.length);
@@ -70,6 +85,6 @@ function png(width, scale) {
 const folder = new URL('../site/assets/icons/', import.meta.url);
 await mkdir(folder, { recursive: true });
 for (const [name, width, scale] of [['icon-192', 192, 1], ['icon-512', 512, 1],
-  ['apple-touch', 180, 1], ['maskable-512', 512, 0.66]]) {
+  ['apple-touch', 180, 1], ['maskable-512', 512, 0.78]]) {
   await writeFile(new URL(name + '.png', folder), png(width, scale));
 }

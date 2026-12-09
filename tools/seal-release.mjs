@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { relative, sep, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const root = new URL('../site/', import.meta.url);
 const worker = new URL('sw.js', root);
@@ -11,8 +13,6 @@ const paths = (await readdir(root, { recursive: true, withFileTypes: true }))
   .filter(entry => entry.isFile() && !['sw.js', '.nojekyll'].includes(entry.name));
 const assets = {};
 for (const { name, parentPath } of paths) {
-  const { relative, sep, join } = await import('node:path');
-  const { fileURLToPath } = await import('node:url');
   const file = join(parentPath, name);
   const path = relative(fileURLToPath(root), file).split(sep).join('/');
   assets[path] = 'sha256-' + createHash('sha256').update(await readFile(file)).digest('base64');

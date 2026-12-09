@@ -14,23 +14,25 @@ prepare.addEventListener('click', () => {
 
 if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(registration => {
+    const refreshStatus = () => {
+      if (registration.waiting && registration.active) showUpdate();
+      else if (registration.active?.state === 'activated')
+        note.textContent = 'オフラインで遊べます。';
+    };
     const observe = worker => {
       if (!worker) return;
       const report = () => {
-        if (registration.waiting && registration.active) showUpdate();
-        else if (worker.state === 'redundant' && !registration.active)
+        if (worker.state === 'redundant' && !registration.active)
           note.textContent = 'オフラインの準備に失敗しました。オンラインで開き直してください。';
+        else refreshStatus();
       };
       worker.addEventListener('statechange', report);
       report();
     };
-    if (registration.waiting) showUpdate();
+    refreshStatus();
+    if (registration.active?.state === 'activating') observe(registration.active);
     observe(registration.installing);
     registration.addEventListener('updatefound', () => observe(registration.installing));
-    navigator.serviceWorker.ready.then(() => {
-      if (!registration.waiting)
-        note.textContent = 'オフラインで遊べます。';
-    });
   }).catch(() => {
     note.textContent = 'オフラインの準備に失敗しました。オンラインで開き直してください。';
   });
