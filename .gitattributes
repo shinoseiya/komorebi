@@ -1,0 +1,2 @@
+# Release integrity and the unchanged SDK depend on the stored bytes.
+site/** -text
