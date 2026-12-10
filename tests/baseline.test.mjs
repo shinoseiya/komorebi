@@ -4,12 +4,21 @@ import { Script } from 'node:vm';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-test('the complete original inline game scripts remain byte-identical to Ver.79', async () => {
+test('Ver.79 model, poses, recordings, save structure, aging and breeding are preserved', async () => {
   const html = await readFile(new URL('../site/index.html', import.meta.url), 'utf8');
   const scripts = Array.from(html.matchAll(/<script>([\s\S]*?)<\/script>/g), match => match[1]);
-  assert.deepEqual(scripts.map(script => createHash('sha256').update(script).digest('hex')), [
-    '41719af9d3881240bdfce417be392ff15636d8d05dd38469db32a9b8224f93a5',
-    'bf02fea87beac42ba5b3bd9b91fed2db2eeedb902577176c2f77ea9cedd591fb',
-  ]);
+  assert.equal(scripts.length, 2);
   for (const script of scripts) assert.doesNotThrow(() => new Script(script));
+  const sections = [
+    [/^const data=.*$/m, '8f742d9e4ce9f417e33230497b7d3ce58f61f0ea835c1a6141fd048dc92a0fba'],
+    [/^function deform\(\)[\s\S]*?^\}/m, 'e1e8e03d7a8e8a147577bfa3f01e79b1e3abc2d2094fff800e80863a9c3fd8fe'],
+    [/^const bundledRecordings=.*$/m, '84b0a35a69118f19dd64fb5206d193da5c61480d9e2752415baefcc7b87e2223'],
+    [/^function saveSnapshot\(\).*$/m, 'f4db82374e0031042734de353770a3a2933d9243d8283da73ac38ba61ebd6ce2'],
+    [/^function absenceModel\([\s\S]+?(?=^function absenceShow)/m, '9248346e6a6a0a7cff8e3fc7c1924992bf1fed67cde3be072b7ad88f6024e38d'],
+    [/^function breedStart\(\).*$/m, 'acc4d7eaa5b64adb8e01812c2ee3b457f1643852771bdd414eec23cbda6ed0b8'],
+  ];
+  for (const [pattern, expected] of sections) {
+    assert.equal(createHash('sha256').update(scripts[1].match(pattern)[0]).digest('hex'), expected);
+  }
+  assert.match(scripts[1], /const SAVE_KEY='komorebi\.progress\.v61'.*SAVE_SCHEMA=6/);
 });

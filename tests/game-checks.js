@@ -29,6 +29,27 @@
       log('内蔵音声のデコードとWeb Audioの開始');
       window.__pauseTest = true;
 
+      const room = document.querySelector('.scene');
+      const height = room.clientHeight;
+      const maxButton = $('roomMaximize');
+      maxButton.click();
+      check(maxButton.getAttribute('aria-pressed') === 'true' && room.clientHeight > height, '箱庭の最大化');
+      maxButton.click();
+      check(maxButton.getAttribute('aria-pressed') === 'false' && room.clientHeight === height, '通常表示に復帰');
+      const front = [-2, 12];
+      check(pointClear(front) && planRoom([posX,posZ],front).length > 0, '新しい床への経路');
+      goLife(front,'watch','拡張した床の試験');
+      for(let i=0;i<600&&distance([posX,posZ],front)>.25;i++)simStep79(.05);
+      check(distance([posX,posZ],front)<.25, '拡張した床まで歩けること');
+      draw(true);
+      const focus = projectWorld([posX,.65*catScale,posZ]);
+      check(focus[0]>0 && focus[0]<canvas.clientWidth && focus[1]>0 && focus[1]<canvas.clientHeight, '拡張した床の猫が画面内');
+      check(pickCat(...focus), '拡張範囲で猫の接触判定');
+      const expanded = saveSnapshot();
+      check(saveWrite() && validateSave(expanded).cat.position[1] > 10, '拡張範囲の位置を保存');
+      startLife();
+      log('最大化・新しい床への移動・タッチ座標・位置保存');
+
       $('litterClean').click();
       $('feedLife').click();
       check(litter.clean >= 90 && foodStock > 0, '世話');
@@ -38,10 +59,8 @@
       layoutClose();
       check(equals(layoutRead(), prior), '模様替えキャンセル');
       check(layoutValidate(prior, prior) === '', '既存配置の妥当性');
-      const rug = [-0.2, 0.2, -0.4, 0.4].map(delta => ({
-        ...prior, rug: [prior.rug[0] + delta, prior.rug[1]],
-      })).find(candidate => layoutValidate(candidate, prior) === '');
-      check(rug && layoutCommit(rug) === '' && equals(layoutRead().rug, rug.rug), 'じゅうたんの移動');
+      const rug = { ...prior, rug: [0, 12] };
+      check(layoutCommit(rug) === '' && equals(layoutRead().rug, rug.rug), '拡張した床へじゅうたんを移動');
       const item = Object.values(collectionById).find(item => !collectionOwned.has(item.id));
       check(item, '購入対象の家具');
       collectionPoints = Math.max(collectionPoints, item.cost);
