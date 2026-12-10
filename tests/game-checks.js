@@ -16,21 +16,28 @@
   run.addEventListener('click', async () => {
     run.disabled = true;
     try {
-      const audio = enableCatAudio();
+      const audio = toggleCatAudio();
       check(window.__breedBoot63.ready && !window.__breedBoot63.failed, '初期化');
       check(localStorage.getItem(SAVE_KEY), '初回保存');
       check($('k68cats').querySelectorAll('[data-id]').length === 1, '初期1頭');
       draw(true);
       check(canvas.width > 0 && canvas.height > 0, '描画サイズ');
       log('起動・初期1頭・' + (gl ? 'WebGL' : '2D代替描画'));
-      const okAudio = await audio;
-      check(okAudio && Object.keys(window.__recordTest.bank()).length > 0, 'Web Audioと内蔵音声');
+      await audio;
+      const count = Object.values(window.__recordTest.bank()).flat().length;
+      check(catAudio.enabled && catAudio.ctx.state === 'running' && count === 81, 'Web Audioと内蔵音声');
+      check(recordEvents.some(event => event.name === 'meow' && event.source.endsWith('.wav')), 'オン時の鳴き声');
       audioMute();
-      log('内蔵音声のデコードとWeb Audioの開始');
+      log('内蔵音源81件・Web Audioの開始・オン時の鳴き声');
       window.__pauseTest = true;
 
       const room = document.querySelector('.scene');
       const height = room.clientHeight;
+      check(zoom === 1.5 && $('roomZoom').textContent === '全体表示', '初期の観察表示');
+      const detailScale = screenScale();
+      $('roomZoom').click();
+      check(Math.abs(detailScale/screenScale()-1.5)<1e-8, '観察と全体で共通の拡大率');
+      $('roomZoom').click();
       const maxButton = $('roomMaximize');
       maxButton.click();
       check(maxButton.getAttribute('aria-pressed') === 'true' && room.clientHeight > height, '箱庭の最大化');

@@ -1,5 +1,12 @@
 # 公開準備版 1.0.0 の検証報告
 
+## 観察カメラと音声の調整
+
+- Windows Chrome の 320×568 と 390×720 CSS px の表示で、斜め上から猫の顔・胴体が見え、同じ倍率で家具も拡大されることを目視確認した。
+- Windows Chrome の WebGL と2D代替描画で、初期の観察表示・全体表示の切替・最大化、拡張した場所への移動・接触判定・保存、内蔵音源81件の読み込みと音声オン時の鳴き声の再生開始を確認した。
+- Node.js の自動試験17件に合格。音声復帰試験では中断状態からの再開と、再開に失敗した場合の再試行への切り替えを模擬した。
+- iPhone Safari とホーム画面アプリの実機での音声出力・復帰は未確認。現象の原因は実機での確認が必要。Safari の音声コンテキストが画面を離れたときに中断される場合がある。[MDN AudioContext の状態](https://developer.mozilla.org/en-US/docs/Web/API/BaseAudioContext/state#resuming_interrupted_play_states_in_ios_safari)
+
 ## 箱庭の縦画面対応
 
 - Windows Chrome の 320×568、390×720 CSS px の検証枠で、縦長の箱庭とお世話欄の表示を確認。320px 幅で最大化操作も目視確認した。
