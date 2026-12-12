@@ -63,7 +63,7 @@
       oldSave.habitat = {...oldSave.habitat,version:1,mat:'warm',furniture:{kotatsu:{installed:true,on:true}}};
       oldSave.cat.position = oldSave.room.layout.shelter.slice();
       saveApply(oldSave);
-      check(habitatState.version===2 && !Object.hasOwn(habitatState.furniture,'kotatsu') &&
+      check(habitatState.version===3 && !Object.hasOwn(habitatState.furniture,'kotatsu') &&
         equals(layoutRead().shelter,oldSave.room.layout.shelter) && pointClear([posX,posZ]), 'こたつから隠れ家への安全な移行');
       check(equals(habitatState.furniture.warm,oldSave.room.layout.rug), '旧暖かいマットの位置');
       const install = key => {
@@ -87,10 +87,41 @@
       $('layoutRemove').click();
       $('layoutApply').click();
       check(!layoutEditing && !habitatState.furniture.fan, '季節家具の設置を取り消す');
+      const legacyV2=saveSnapshot();
+      legacyV2.habitat.version=2;
+      delete legacyV2.habitat.furniture.cooler;
+      saveApply(legacyV2);
+      check(habitatState.version===3 && !habitatState.furniture.cooler &&
+        equals(habitatState.furniture.heater,placement.heater), 'Ver.1.1.0の配置を維持');
+      layoutOpen();
+      install('cooler');
+      $('layoutApply').click();
+      const cooler=habitatState.furniture.cooler?.slice();
+      check(!layoutEditing && cooler, 'スポットクーラーを模様替えから設置');
+      habitatOverride={season:1,time:12,weather:0,room:32};
+      habitatTick();
+      const nearby=[cooler[0],cooler[1]-1.7];
+      const cooled=habitatFeel(...nearby,ageMonths);
+      check(cooled.local<-4 && cooled.activity>Habitat.activityAt(32), '冷房器具の周囲で活動量が回復');
+      const hotVisit=habitatRest('hot-visit',0,9,ageMonths,false);
+      check(hotVisit && !hotVisit.cold && distance(hotVisit.point,cooler)<2,'暑いと冷房器具の周辺を選ぶ');
+      const stored={...layoutRead(),cooler:null};
+      check(layoutCommit(stored)==='' && !habitatState.furniture.cooler && habitatFeel(...nearby,ageMonths).local===0,'収納で局所効果を停止');
+      saveApply(saveSnapshot());
+      check(!habitatState.furniture.cooler,'収納を再起動後に維持');
+      layoutOpen();
+      install('cooler');
+      $('layoutApply').click();
+      check(!layoutEditing && habitatFeel(...nearby,ageMonths).local<-4,'再設置で局所効果が復元');
       habitatDebugDialog();
-      check(dialog.querySelector('pre').textContent.includes('快適度'), '生活環境のデバッグ表示');
+      check(dialog.querySelector('pre').textContent.includes('活動量'), '生活環境のデバッグ表示');
+      const seasonField=dialog.querySelectorAll('select')[1];
+      const roomField=dialog.querySelector('input');
+      roomField.value='';
+      seasonField.value='4';
+      seasonField.dispatchEvent(new Event('change'));
+      check(habitatNow.room<=15 && habitatNow.room===habitatNow.roomTarget, '開発メニューで冬季の室温を即時反映');
       dialog.close();
-      const priorOverride = habitatOverride;
       habitatOverride = {season:3,time:23,room:12};
       habitatTick();
       const migratedMat=habitatState.furniture.warm;
@@ -99,9 +130,31 @@
       check(warming?.cold && warming.point[0]<0 && warming.point[1]>8, '寒いと安全なストーブ付近に向かう');
       check(habitatRest('cold-visit',0,8,12,false)===null, '温度行動の連続切り替えを抑止');
       habitatState.furniture.warm=migratedMat;
+      const heatingPosition=habitatState.furniture.heater;
+      habitatLayoutWrite({...habitatState.furniture,heater:null});
       const matVisit=habitatRest('mat-visit',0,2,12,false);
       check(matVisit && equals(matVisit.point,migratedMat),'寒いと暖かいマットを選ぶ');
-      check(habitatNow.lamp && habitatActionWeight('rest')>1 && habitatActionWeight('toy')>0, '夜の照明と行動補正');
+      habitatLayoutWrite({...habitatState.furniture,heater:heatingPosition});
+      check(habitatNow.lamp && habitatActionWeight('rest',.35)>1 && habitatActionWeight('toy',.35)>0, '夜の照明と行動補正');
+      needs.energy=90;
+      beginLife('rest','寒い場所での姿勢');
+      check(lifeAction==='relaxCurl','寒い場合は既存モーションで丸まる');
+      habitatOverride={season:1,time:12,room:34};
+      habitatTick();
+      beginLife('rest','暑い場所での姿勢');
+      check(lifeAction==='relaxSide','暑い場合は既存モーションで横になる');
+      const initialRandom=Math.random;
+      const picks=activity=>{
+        let seed=2026;
+        Math.random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+        return Array.from({length:240},()=>weightedChoice(activity));
+      };
+      try{
+        const moving=list=>list.filter(action=>['walk','sniff','toy','dash'].includes(action)).length;
+        check(moving(picks(1))>moving(picks(.35)), '固定乱数で快適時の歩行・遊びが増える');
+      }finally{Math.random=initialRandom;}
+      habitatOverride={season:3,time:23,room:12};
+      habitatTick();
       beginLife('doze','夜間行動の試験');
       check(lifeAction==='doze' && gesture==='drowsy', '既存のうとうと動作');
       needs.water=30;
@@ -109,9 +162,9 @@
       check(lifeNext==='drink'||lifeAction==='drink','夜でも水飲みを優先する');
       needs.water=78;
       beginLife('idle','試験終了');
-      habitatOverride = priorOverride;
+      habitatOverride = {};
       habitatTick();
-      log('初期外見・日本語の改名・内装プレビューと保存・ストーブを選ぶ行動・環境デバッグ');
+      log('初期外見・内装と旧配置の移行・暖房とスポット冷房・収納・季節の室温・活動量と休息姿勢');
 
       const room = document.querySelector('.scene');
       const height = room.clientHeight;

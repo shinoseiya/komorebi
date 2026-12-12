@@ -3,13 +3,14 @@ let habitatState=Habitat.sanitize();
 let habitatNow=Habitat.advance(habitatState,Date.now());
 let habitatOverride={};
 const habitatRetry=new Map();
-const habitatComfort=new Map();
+const habitatSolidCache=new Map();
 let habitatFirstRun=false;
 
 function habitatTick(){
   const now=Date.now();
   const natural=Habitat.advance(habitatState,now);
-  const next=Object.keys(habitatOverride).length?{...Habitat.climate(habitatState,now,habitatOverride),room:habitatOverride.room??natural.room}:natural;
+  const preview=Object.keys(habitatOverride).length?Habitat.climate(habitatState,now,habitatOverride):null;
+  const next=preview?{...preview,room:habitatOverride.room??preview.roomTarget}:natural;
   const lightKey=env=>[env.season,env.weather,env.lamp,Math.floor(env.daylight*16),Math.floor(env.sunset*12)].join(':');
   if(lightKey(next)!==lightKey(habitatNow))roomKey='';
   habitatNow=next;
@@ -26,13 +27,13 @@ function habitatRestore(data,savedAt,rug){
     if(!habitatPlacementClear(key,p,draft))draft[key]=habitatFindPlacement(key,draft)??p;
   }
   habitatLayoutWrite(draft);
-  habitatComfort.clear();
   habitatRetry.clear();
   habitatTick();
   roomKey='';
 }
 function habitatLayoutWrite(draft){
   for(const key of Object.keys(Habitat.devices))habitatState.furniture[key]=draft[key]?.slice()??null;
+  habitatSolidCache.clear();
 }
 function habitatPlacementClear(key,p,draft){
   const item=Habitat.devices[key];
@@ -48,33 +49,36 @@ function habitatFindPlacement(key,draft){
   return null;
 }
 function habitatBlockers(clearance=.43){
+  if(habitatSolidCache.has(clearance))return habitatSolidCache.get(clearance);
   const blocks=[];
   for(const [key,def] of Object.entries(Habitat.devices)){
     const p=habitatState.furniture[key];
     if(p&&!def.mat)blocks.push([...p,Math.hypot(def.rx,def.rz)+clearance]);
   }
+  habitatSolidCache.set(clearance,blocks);
   return blocks;
 }
-function habitatFeel(x,z,age){
-  return Habitat.feel(habitatState,habitatNow,x,z,{age,sun:stations.sun,bed:roomOptions.bed?stations.rest:null});
+function habitatFeel(x,z,age,state=habitatState){
+  return Habitat.feel(state,habitatNow,x,z,{age,sun:stations.sun,bed:roomOptions.bed?stations.rest:null});
 }
-function habitatNeed(id,n,x,z,age){
+function habitatNeed(n,x,z,age){
   const therm=habitatFeel(x,z,age);
-  habitatComfort.set(id,therm);
   if(therm.comfort<.55)n.fun=Math.max(Math.min(n.fun,35),n.fun-(.55-therm.comfort)*.4);
   if(therm.delta>5)n.water=Math.max(Math.min(n.water,38),n.water-Math.min(.3,(therm.delta-5)*.025));
 }
-function habitatRest(id,x,z,age,main){
-  const current=habitatFeel(x,z,age), activity=Habitat.activity;
+function habitatRest(id,x,z,age,main,current=habitatFeel(x,z,age)){
+  const activity=Habitat.activity;
   if(Math.abs(current.delta)<activity.thermalDelta||time<(habitatRetry.get(id)??0))return null;
   habitatRetry.set(id,time+activity.thermalRetry);
   const cold=current.delta<0, f=habitatState.furniture;
   const candidates=[];
-  const mat=cold?'warm':'cool', key=cold?'heater':'fan';
-  if(f[mat]&&Habitat.output(mat,habitatNow.room)>0)candidates.push(f[mat]);
-  if(f[key]&&Habitat.output(key,habitatNow.room)>0){
-    const [u,v]=f[key];
-    candidates.push([u,v-1.7],[u,v+1.7],[u-1.7,v],[u+1.7,v]);
+  for(const key of cold?['warm','heater']:['cool','fan','cooler']){
+    if(!f[key]||Habitat.output(key,habitatNow.room)<=0)continue;
+    if(Habitat.devices[key].mat)candidates.push(f[key]);
+    else{
+      const [u,v]=f[key];
+      candidates.push([u,v-1.7],[u,v+1.7],[u-1.7,v],[u+1.7,v]);
+    }
   }
   if(cold&&main&&roomOptions.bed&&(!sharedBedOwner()||sharedBedOwner()==='main'))candidates.push(stations.rest);
   if(cold&&habitatNow.sun>.3)candidates.push(stations.sun);
@@ -83,14 +87,14 @@ function habitatRest(id,x,z,age,main){
     .filter(v=>v.score+.95<Math.abs(current.delta)).sort((a,b)=>a.score-b.score)[0];
   return spot?{point:spot.p,cold}:null;
 }
-function habitatActionWeight(action){
-  const drowsy=habitatNow.sleepy, settings=Habitat.activity;
-  if(['rest','doze'].includes(action))return 1+settings.rest*drowsy;
-  if(['dash','walk','sniff','toy'].includes(action)){
-    const active=habitatNow.phase==='朝'||habitatNow.phase==='夕方';
-    return 1-settings.move*drowsy+(active?.08:0);
-  }
-  return 1;
+function habitatActionWeight(action,amount){
+  return Habitat.actionWeight(action,amount,habitatNow);
+}
+function habitatRestDuration(amount){
+  return 1+.32*(1-amount);
+}
+function habitatPlayDuration(amount){
+  return .75+.25*amount;
 }
 function habitatTint(){
   return Habitat.roomTint(habitatState.interior.light,habitatNow);
@@ -117,6 +121,20 @@ function habitatFurnitureMeshes({box,ell}){
         ell(x+Math.sin(angle)*.25,1.38+Math.cos(angle)*.25,z+.16,.115,.115,.019,'#d8e3d9',8,4);
       }
       ell(x,1.38,z+.18,.11,.11,.034,'#607775',10,4);
+    }else if(key==='cooler'){
+      box(x-.51,0,z-.42,x+.51,.13,z+.42,'#687780');
+      box(x-.45,.13,z-.36,x+.45,1.38,z+.36,'#bdcdd3');
+      box(x-.36,1.38,z-.32,x+.36,1.49,z+.31,'#d9e4e5');
+      box(x-.33,1.02,z+.36,x+.33,1.32,z+.40,'#577383');
+      for(let i=0;i<3;i++){
+        const y=1.06+i*.085;
+        box(x-.31,y,z+.40,x+.31,y+.025,z+.42,'#a4c8d2');
+      }
+      box(x-.28,.32,z+.36,x+.28,.73,z+.38,'#91a6b1');
+      for(let i=0;i<4;i++){
+        const y=.37+i*.085;
+        box(x-.24,y,z+.38,x+.24,y+.024,z+.40,'#c3d2d7');
+      }
     }else if(key==='meter'){
       box(x-.24,0,z-.17,x+.24,.49,z+.13,'#e5d9c6');
       box(x-.15,.21,z+.13,x+.15,.40,z+.15,'#b1c5b5');
@@ -363,6 +381,8 @@ function habitatDebugDialog(){
   room.type='number';room.min='4';room.max='40';room.value=habitatOverride.room??'';
   const outside=habitatField(panel.form,'試験外気温（℃）',document.createElement('input'));
   outside.type='number';outside.min='-15';outside.max='45';outside.value=habitatOverride.outside??'';
+  const devices=Object.entries(Habitat.devices).filter(([,item])=>item.local);
+  const compare=habitatSelect(panel.form,'局所効果を比較',['選択しない',...devices.map(([,item])=>item.n)]);
   const data=document.createElement('pre');
   data.style.whiteSpace='pre-wrap';
   const measure=document.createElement('button');
@@ -372,19 +392,35 @@ function habitatDebugDialog(){
   let fps;
   const update=()=>{
     const condition=habitatFeel(posX,posZ,ageMonths);
+    const device=devices[Number(compare.value)-1];
+    let comparison='';
+    if(device){
+      const [key,item]=device;
+      const position=habitatState.furniture[key]??item.home;
+      const installed={...habitatState.furniture,[key]:position};
+      const stored={...installed,[key]:null};
+      const sample=[position[0],position[1]+(item.mat?0:-1.7)];
+      const withDevice=habitatFeel(...sample,ageMonths,{...habitatState,furniture:installed});
+      const withoutDevice=habitatFeel(...sample,ageMonths,{...habitatState,furniture:stored});
+      comparison=item.n+'の比較（'+sample.map(p=>p.toFixed(1)).join(', ')+'） 設置 '+withDevice.temperature.toFixed(1)+
+        ' ℃ / 収納 '+withoutDevice.temperature.toFixed(1)+' ℃';
+    }
     data.textContent=[
       Habitat.seasonNames[habitatNow.season]+' / '+habitatNow.phase+' / '+Habitat.weatherNames[habitatNow.weather],
-      '外気 '+habitatNow.outside.toFixed(1)+' ℃・室温 '+habitatNow.room.toFixed(1)+' ℃',
-      '体感 '+condition.temperature.toFixed(1)+' ℃・快適度 '+Math.round(100*condition.comfort)+'%',
+      '外気 '+habitatNow.outside.toFixed(1)+' ℃・基準室温 '+habitatNow.room.toFixed(1)+' ℃',
+      '体感 '+condition.temperature.toFixed(1)+' ℃・活動量 '+Math.round(100*condition.activity)+'%・快適度 '+Math.round(100*condition.comfort)+'%',
+      '主猫の位置 '+[posX,posZ].map(p=>p.toFixed(1)).join(', '),
       '時間帯の眠気補正 '+Math.round(100*habitatNow.sleepy)+'%',
       '機嫌 '+Math.round(needs.fun)+'・行動 '+lifeAction+'・選択 '+lastChoice,
-      $('lifeLog').firstChild?.textContent??'',
-      ...Object.entries(Habitat.devices).filter(([key,item])=>habitatState.furniture[key]&&item.local)
-        .map(([key,item])=>item.n+' の局所補正 '+(item.local*Habitat.output(key,habitatNow.room)).toFixed(1)+' ℃'),
+      '行動理由 '+lifeReason,
+      ...devices.filter(([key])=>habitatState.furniture[key]).map(([key,item])=>
+        item.n+' の局所補正（現在位置） '+Habitat.localEffect(key,habitatNow.room,posX,posZ,habitatState.furniture[key]).toFixed(1)+' ℃'),
+      comparison,
       '描画上限 '+Math.round(1000/frameInterval79())+' fps・直近描画 '+Number(renderCost79).toFixed(1)+' ms'+
         (fps===undefined?'':'・現在 '+fps+' fps'),
     ].join('\n');
   };
+  compare.onchange=update;
   measure.onclick=()=>{
     const start=performance.now(),frames=frameCount79;
     measure.disabled=true;
@@ -427,10 +463,8 @@ function installHabitatUI(){
   setInterval(()=>{
     if(document.hidden||layoutEditing||collectionEditing||window.__pauseTest||lifetime.departed)return;
     const residents=new Set([catMainId(),...companions.map(a=>a.id)]);
-    for(const states of [habitatComfort,habitatRetry]){
-      for(const id of states.keys())if(!residents.has(id))states.delete(id);
-    }
-    habitatNeed(catMainId(),needs,posX,posZ,ageMonths);
-    for(const a of companions)habitatNeed(a.id,a.needs,a.x,a.z,a.ageMonths);
+    for(const id of habitatRetry.keys())if(!residents.has(id))habitatRetry.delete(id);
+    habitatNeed(needs,posX,posZ,ageMonths);
+    for(const a of companions)habitatNeed(a.needs,a.x,a.z,a.ageMonths);
   },5000);
 }

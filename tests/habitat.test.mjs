@@ -14,7 +14,7 @@ test('legacy and malformed environment fields get safe, independent defaults', (
     room: 90, last: epoch + hour, interior: {wall: 99, floor: 3},
     furniture: {heater: {on: true}, fan: {installed: true, on: true}},
   }, epoch);
-  assert.equal(restored.room, 40);
+  assert.equal(restored.room, null);
   assert.equal(restored.last, epoch);
   assert.equal(restored.interior.wall, 0);
   assert.equal(restored.interior.floor, 3);
@@ -28,13 +28,18 @@ test('version 1 placement migrates once and preserves world data', () => {
   const legacy={version:1,epoch:epoch-hour,last:epoch,room:16,interior:{floor:3},mat:'warm',
     furniture:{heater:{installed:true,on:false},kotatsu:{installed:true,on:true},meter:{installed:true}}};
   const migrated=habitat.sanitize(legacy,epoch,[2,7]);
-  assert.equal(migrated.version,2);
+  assert.equal(migrated.version,3);
   assert.equal(migrated.epoch,legacy.epoch);
   assert.equal(migrated.interior.floor,3);
   assert.deepEqual(Array.from(migrated.furniture.warm),[2,7]);
   assert.deepEqual(Array.from(migrated.furniture.heater),[-4.6,12]);
   assert.equal(Object.hasOwn(migrated.furniture,'kotatsu'),false);
   assert.deepEqual(habitat.sanitize(migrated,epoch),migrated);
+  const v2=habitat.sanitize({...legacy,version:2,furniture:{heater:[2,7],fan:null,warm:[3,8]}},epoch);
+  assert.deepEqual(Array.from(v2.furniture.heater),[2,7]);
+  assert.deepEqual(Array.from(v2.furniture.warm),[3,8]);
+  assert.equal(v2.furniture.fan,null);
+  assert.equal(v2.furniture.cooler,null);
 });
 
 test('seasons follow a 15-day world year and weather survives restart', () => {
@@ -78,25 +83,59 @@ test('local time drives gradual lighting and simulated season drives temperature
   assert.notEqual(lampColor(climate(23)).at(-1),lampColor(climate(12)).at(-1));
 });
 
-test('heater raises room temperature gradually, fan only changes local temperature', () => {
+test('room starts at the seasonal baseline and promptly follows a season boundary or long absence', () => {
+  const day={time:12,weather:0};
+  const summer=habitat.advance(fresh(),epoch+90*hour,day);
+  const winter=habitat.advance(fresh(),epoch+270*hour,day);
+  assert.equal(summer.room,summer.roomTarget);
+  assert.equal(winter.room,winter.roomTarget);
+  assert.ok(summer.room>=26 && summer.room<=35);
+  assert.ok(winter.room>=5 && winter.room<=15);
+  assert.ok(summer.room-winter.room>=17);
   const state = fresh();
-  const winter = {season: 3, time: 17, weather: 1};
-  const cold = habitat.advance(state, epoch + 20 * hour, winter);
-  state.furniture.heater = [-4.6,12];
-  const warming = habitat.advance(state, epoch + 20.1 * hour, winter);
-  const warm = habitat.advance(state, epoch + 25 * hour, winter);
-  assert.ok(cold.room < warming.room && warming.room < warm.room);
+  const autumn=habitat.advance(state,epoch+269.99*hour,day);
+  const cold=habitat.advance(state,epoch+270*hour,day);
+  assert.ok(autumn.room-cold.room>=7);
+  const night=habitat.advance(state,epoch+270.02*hour,{time:23,weather:3});
+  assert.ok(night.room<cold.room && night.room>night.roomTarget);
+  const returning=habitat.advance(state,epoch+90090*hour,day);
+  assert.equal(returning.room,returning.roomTarget);
+});
+
+test('heater alters only nearby temperatures, retreats in hot weather and raises local activity', () => {
+  const winter={time:17,weather:1};
+  const time=epoch+276*hour;
+  const empty=fresh(), furnished=fresh();
+  furnished.furniture.heater=[0,0];
+  const cold=habitat.advance(empty,time,winter);
+  assert.equal(habitat.advance(furnished,time,winter).room,cold.room);
+  const close=habitat.feel(furnished,cold,1.7,0), outside=habitat.feel(furnished,cold,5.5,0);
+  assert.ok(close.temperature-cold.room>8);
+  assert.ok(close.activity>outside.activity);
+  assert.equal(outside.temperature,cold.room);
+  assert.equal(habitat.feel(furnished,{room:30,sun:0},1.7,0).local,0);
+});
+
+test('cooler and fan affect their own surroundings and storage persists across reload', () => {
+  const state=fresh(), hot={room:30,sun:0};
+  state.furniture.fan=[-3,3];
+  state.furniture.cooler=[3,3];
+  assert.equal(habitat.feel(state,hot,-3,3).local,-4);
+  assert.equal(habitat.feel(state,hot,3,3).local,-8);
+  assert.equal(habitat.feel(state,hot,0,12).local,0);
+  assert.equal(habitat.feel(state,{room:15,sun:0},3,3).local,0);
+  assert.ok(habitat.feel(state,hot,3,4.7).activity>habitat.feel(state,hot,0,12).activity);
+  state.furniture.cooler=[3,10];
+  assert.equal(habitat.feel(state,hot,3,3).local,0);
+  assert.equal(habitat.feel(state,hot,3,10).local,-8);
+  state.furniture.cooler=null;
+  const restored=habitat.sanitize(JSON.parse(JSON.stringify(state)),epoch);
+  assert.equal(restored.furniture.cooler,null);
+  assert.equal(habitat.feel(restored,hot,3,10).local,0);
+  restored.furniture.cooler=[3,10];
+  assert.equal(habitat.feel(restored,hot,3,10).local,-8);
   state.furniture.heater = null;
-  state.furniture.fan = [0,3];
-  const cooler = habitat.advance(state, epoch + 30 * hour, winter);
-  assert.ok(cooler.room < warm.room);
-  assert.equal(habitat.feel(state, cooler, 0,3).temperature, cooler.room);
-  assert.equal(habitat.feel(state, {room:30,sun:0}, 0,3).temperature, 26);
-  state.furniture.fan = [6,3];
-  assert.equal(habitat.feel(state, {room:30,sun:0}, 0,3).temperature, 30);
-  assert.equal(habitat.output('heater',30),0);
-  assert.equal(habitat.advance(state, epoch, winter).room, cooler.room);
-  assert.ok(habitat.advance(state, epoch + 99999 * hour, winter).room >= 4);
+  assert.equal(habitat.advance(restored,epoch+100*hour).room,habitat.advance(fresh(),epoch+100*hour).room);
 });
 
 test('mats require contact and household temperature caps overlapping effects', () => {
@@ -106,7 +145,7 @@ test('mats require contact and household temperature caps overlapping effects', 
   state.furniture.warm = [0,0];
   state.furniture.heater = [0,0];
   state.interior.floor = 6;
-  assert.equal(habitat.feel(state, env, 0, 0, cat).temperature, 26);
+  assert.equal(habitat.feel(state, env, 0, 0, cat).local, 13);
   state.furniture.warm = null;
   state.furniture.heater = null;
   state.furniture.cool = [0,0];
@@ -114,4 +153,35 @@ test('mats require contact and household temperature caps overlapping effects', 
   assert.equal(habitat.feel(state, env, 0, 0).temperature, 14.5);
   assert.equal(habitat.feel(state, {room:30,sun:0}, 0,0).temperature, 23.5);
   assert.equal(habitat.feel(state, {room:30,sun:0}, 0,1).temperature, 28.5);
+});
+
+test('thermal activity interpolates and its action weights combine gently with night', () => {
+  for(const [temperature,activity] of [[5,.20],[10,.35],[12.5,.50],[15,.65],[20,.95],[24,1],[26,.95],[28,.80],[30,.60],[35,.30],[40,.15]]) {
+    assert.ok(Math.abs(habitat.activityAt(temperature)-activity)<1e-9);
+  }
+  const day={phase:'昼',sleepy:0},night={phase:'夜',sleepy:1};
+  const weights=(temperature,env,action)=>habitat.actionWeight(action,habitat.activityAt(temperature),env);
+  for(const extreme of [8,35]){
+    assert.ok(weights(extreme,day,'walk')<weights(24,day,'walk'));
+    assert.ok(weights(extreme,day,'toy')<weights(24,day,'toy'));
+    assert.ok(weights(extreme,day,'rest')>weights(24,day,'rest'));
+    assert.equal(weights(extreme,night,'walk'),weights(extreme,day,'walk'));
+    assert.ok(weights(extreme,night,'doze')<1.73);
+    assert.equal(weights(extreme,night,'drink'),1);
+  }
+});
+
+test('spring canopy, autumn leaf litter and winter snow use different static geometry', () => {
+  const draw=season=>{
+    const state=fresh(),calls=[];
+    const env=habitat.climate(state,epoch,{time:12,weather:0,season});
+    habitat.windowMeshes(state,env,Object.fromEntries(['box','quad','ell'].map(method=>
+      [method,(...args)=>calls.push([method,args])])), -5.55);
+    return calls;
+  };
+  const [spring,summer,autumn,winter]=[0,1,2,3].map(draw);
+  assert.notDeepEqual(spring,summer);
+  assert.ok(autumn.length>spring.length);
+  assert.ok(winter.length<spring.length);
+  assert.deepEqual(draw(3),winter);
 });

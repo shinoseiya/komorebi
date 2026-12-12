@@ -24,16 +24,18 @@ const Habitat = (() => {
     サンルーム: {wall:9,floor:2,window:3,frame:4,curtain:7,view:3,light:3},
   };
   const devices = {
-    heater: {n:'ストーブ',home:[-4.6,12],rx:.64,rz:.40,c:'#a77965',range:4,local:6,room:5},
-    fan: {n:'扇風機',home:[4.6,12],rx:.58,rz:.40,c:'#8da9a3',range:4,local:-4,room:0},
-    meter: {n:'温度計',home:[0,14],rx:.25,rz:.19,c:'#bac5a7',range:0,local:0,room:0},
-    warm: {n:'暖かいマット',home:[-3.2,8],rx:1.25,rz:.74,c:'#c88e79',mat:true,local:5,room:0},
-    cool: {n:'ひんやりマット',home:[3.2,8],rx:1.25,rz:.74,c:'#82adb8',mat:true,local:-5,room:0},
+    heater: {n:'ストーブ',home:[-4.6,12],rx:.64,rz:.40,c:'#a77965',range:5.4,local:12},
+    fan: {n:'扇風機',home:[4.6,12],rx:.58,rz:.40,c:'#8da9a3',range:4,local:-4},
+    cooler: {n:'スポットクーラー',home:[4.7,15.2],rx:.51,rz:.42,c:'#9daeb9',range:4.8,local:-8},
+    meter: {n:'温度計',home:[0,14],rx:.25,rz:.19,c:'#bac5a7',local:0},
+    warm: {n:'暖かいマット',home:[-3.2,8],rx:1.25,rz:.74,c:'#c88e79',mat:true,local:8},
+    cool: {n:'ひんやりマット',home:[3.2,8],rx:1.25,rz:.74,c:'#82adb8',mat:true,local:-5},
   };
   const clamp = (v,a,b) => Math.max(a,Math.min(b,v));
   const defaults = Object.fromEntries(Object.keys(catalogue).map(key=>[key,0]));
   const thermalFloor = [0,0,0,.9,-1.5,-1.2,1.5,0];
   const temperatures = [16,29,18,5];
+  const roomBands = [[20,16,24],[30,26,35],[19,14,23],[10,5,15]];
   const weatherNames = ['晴れ','曇り','雨','雪'];
   const seasonNames = ['春','夏','秋','冬'];
   function sanitize(raw, now=Date.now(), rug) {
@@ -44,14 +46,15 @@ const Habitat = (() => {
     }));
     const furniture = Object.fromEntries(Object.entries(devices).map(([key,item])=>{
       let position=raw?.furniture?.[key];
-      if (raw?.version!==2) {
+      if (raw?.version!==2&&raw?.version!==3) {
         position=item.mat?(raw?.mat===key?(rug??item.home):null):position?.installed===true?item.home:null;
       }
       const valid=Array.isArray(position)&&position.length===2&&position.every(Number.isFinite);
       return [key,valid?position.slice():null];
     }));
-    return {version:2,epoch:clamp(finite(raw?.epoch,now),0,now),last:clamp(finite(raw?.last,now),0,now),
-      room:clamp(finite(raw?.room,22),4,40),interior,theme:Object.hasOwn(themes,raw?.theme)?raw.theme:'',
+    return {version:3,epoch:clamp(finite(raw?.epoch,now),0,now),last:clamp(finite(raw?.last,now),0,now),
+      room:raw?.version===3&&Number.isFinite(raw.room)?clamp(raw.room,5,35):null,
+      interior,theme:Object.hasOwn(themes,raw?.theme)?raw.theme:'',
       furniture};
   }
   function fraction(n) {
@@ -59,9 +62,10 @@ const Habitat = (() => {
     value=Math.imul(value ^ value>>>16,0x45d9f3b);
     return ((value^value>>>16)>>>0)/4294967296;
   }
+  const seasonAt=(epoch,now)=>Math.floor(Math.max(0,(now-epoch)/hour)/seasonHours)%4;
   function climate(state, now, override={}) {
     const elapsed=Math.max(0,(now-state.epoch)/hour);
-    const season=override.season??Math.floor(elapsed/seasonHours)%4;
+    const season=override.season??seasonAt(state.epoch,now);
     const roll=fraction(Math.floor(elapsed/weatherHours)+Math.floor(state.epoch/hour));
     const weather=override.weather??[...weatherThresholds[season],1].findIndex(threshold=>roll<threshold);
     const date=new Date(now);
@@ -71,43 +75,68 @@ const Habitat = (() => {
     const daylight=smooth(dawn-.4,dawn+1.4,time)*(1-smooth(dusk-1.5,dusk+.5,time));
     const sunset=smooth(dusk-3,dusk-1.2,time)*(1-smooth(dusk-.7,dusk+.45,time));
     const sun=daylight*[1,.52,.24,.55][weather];
-    const outside=override.outside??(temperatures[season]+4*Math.cos((time-14)*Math.PI/12)+[1,0,-2,-4][weather]+
-      3*(fraction(Math.floor(elapsed/24)+43)-.5));
+    const diurnal=Math.cos((time-14)*Math.PI/12);
+    const variation=fraction(Math.floor(elapsed/24)+43)-.5;
+    const naturalOutside=temperatures[season]+4*diurnal+[1,0,-2,-4][weather]+3*variation;
+    const outside=override.outside??naturalOutside;
+    const [base,minimum,maximum]=roomBands[season];
+    const roomTarget=clamp(base+2.4*diurnal+[.8,0,-1.2,-2.5][weather]+2*variation+
+      .2*(outside-naturalOutside),minimum,maximum);
     const phase=time<dawn||time>=dusk?'夜':time<9?'朝':time<16?'昼':'夕方';
-    return {season,weather,time,daylight,sunset,sun,outside,phase,lamp:phase==='夜',
+    return {season,weather,time,daylight,sunset,sun,outside,roomTarget,phase,lamp:phase==='夜',
       sleepy:phase==='夜'?(time>=22||time<4?1:.65):0};
   }
   const activity={rest:.48,move:.28,dozeChance:.17,thermalRetry:38,thermalDelta:3.6};
+  const activityCurve=[[5,.20],[10,.35],[15,.65],[20,.95],[24,1],[26,.95],[28,.80],[30,.60],[35,.30],[40,.15]];
+  function activityAt(temperature){
+    if(temperature<=activityCurve[0][0])return activityCurve[0][1];
+    for(let i=1;i<activityCurve.length;i++){
+      const [high,value]=activityCurve[i];
+      if(temperature<=high){
+        const [low,previous]=activityCurve[i-1];
+        return previous+(value-previous)*(temperature-low)/(high-low);
+      }
+    }
+    return activityCurve.at(-1)[1];
+  }
+  function actionWeight(action,amount,env){
+    if(action==='rest'||action==='doze')return 1+Math.max(activity.rest*env.sleepy,.72*(1-amount));
+    if(['dash','walk','sniff','toy'].includes(action)){
+      const active=env.phase==='朝'||env.phase==='夕方';
+      return Math.min(.22+.78*amount,1-activity.move*env.sleepy)*(active?1.08:1);
+    }
+    return 1;
+  }
   function output(key,room) {
     const device=devices[key];
     if(device.local===0)return 0;
-    return device.local>0?clamp((23-room)/5,0,1):clamp((room-25)/5,0,1);
+    return device.local>0?clamp((23-room)/7,0,1):clamp((room-25)/3,0,1);
   }
   function advance(state,now,override={}) {
-    const elapsed=clamp((now-state.last)/hour,0,72);
+    const elapsed=Math.max(0,(now-state.last)/hour);
     const weather=climate(state,now,override);
-    const passive=21+(weather.outside-21)*.63+weather.sun*2;
-    // The equilibrium of the proportional thermostat avoids oscillation after long absences.
-    const heated=state.furniture.heater?clamp((23-passive)/2,0,devices.heater.room):0;
-    const target=clamp(passive+heated,5,39);
-    state.room=clamp(state.room+(target-state.room)*(-Math.expm1(-elapsed/1.7)),4,40);
+    const reset=state.room===null||elapsed>=2||weather.season!==seasonAt(state.epoch,state.last);
+    state.room=reset?weather.roomTarget:state.room+(weather.roomTarget-state.room)*(-Math.expm1(-elapsed/.22));
     state.last=now;
     return {...weather,room:override.room??state.room};
   }
+  const near=(x,z,p,range)=>p?Math.max(0,1-Math.hypot(x-p[0],z-p[1])/range):0;
+  function localEffect(key,room,x,z,p) {
+    const item=devices[key];
+    if(!p||!item.local)return 0;
+    const contact=item.mat?Number(Math.abs(x-p[0])<=item.rx&&Math.abs(z-p[1])<=item.rz):near(x,z,p,item.range);
+    return item.local*output(key,room)*contact;
+  }
   function feel(state,env,x,z,cat={}) {
-    let correction=thermalFloor[state.interior.floor];
-    const near=(p,range)=>p ? Math.max(0,1-Math.hypot(x-p[0],z-p[1])/range):0;
-    correction+=near(cat.sun,2.8)*env.sun*3;
-    correction+=near(cat.bed,1.7)*2;
+    const surface=thermalFloor[state.interior.floor]+near(x,z,cat.sun,2.8)*env.sun*3+near(x,z,cat.bed,1.7)*2;
+    let local=0;
     for(const [key,item] of Object.entries(devices)){
-      const p=state.furniture[key];
-      if(!p||!item.local)continue;
-      const contact=item.mat?Number(Math.abs(x-p[0])<=item.rx&&Math.abs(z-p[1])<=item.rz):near(p,item.range);
-      correction+=item.local*output(key,env.room)*contact;
+      if(item.local)local+=localEffect(key,env.room,x,z,state.furniture[key]);
     }
-    const temperature=env.room+clamp(correction,-7,10);
+    local=clamp(local,-10,13);
+    const temperature=env.room+local+surface;
     const ideal=24+clamp((cat.age??12)-90,0,100)*.016;
-    return {temperature,delta:temperature-ideal,comfort:clamp(1-Math.abs(temperature-ideal)/12,0,1)};
+    return {temperature,local,activity:activityAt(temperature),delta:temperature-ideal,comfort:clamp(1-Math.abs(temperature-ideal)/12,0,1)};
   }
   const palette=(season,view)=>[['#c5d9a0','#dbabc2'],['#86b57e','#518c67'],['#c79267','#a95949'],['#c9d9da','#e7edee']][season]
     .map((color,i)=>view===3&&i===0?'#83b3c0':color);
@@ -146,6 +175,21 @@ const Habitat = (() => {
     const round=style===2;
     const inside=(x,y)=>!round||Math.hypot((x+.28)/radius,(y-center)/radius)<.87;
     const far=back+.13;
+    const foliage=(x,y,i)=>{
+      const autumn=env.season===2,winter=env.season===3;
+      const color=mix('#253646',['#e5acca','#4d8763','#cb7145','#9ca7a9'][env.season],.29+.71*env.daylight);
+      const wood=mix('#46424c','#876b51',env.daylight);
+      const height=.27+(i%3)*.055,z=far+.062;
+      pane(x-.018,x+.018,y-.19,y+height,z,wood);
+      for(const side of [-1,1]){
+        quad([x,y-.025,z],[x+side*.17,y+.11,z],[x+side*.15,y+.135,z],[x,y+.052,z],wood);
+      }
+      if(!winter)for(const side of [-1,1]){
+        const cx=x+side*.09,cy=y+.16+(side>0?.065:0),r=env.season===1?.18:.14;
+        quad([cx-r,cy,z+.006],[cx,cy-r*.75,z+.006],[cx+r,cy,z+.006],[cx,cy+r,z+.006],color);
+      }
+      if(autumn)for(const sign of [-1,1])pane(x+sign*.11-.02,x+sign*.11+.02,y-.18,y-.154,z+.007,color);
+    };
     if(round){
       ell(-.28,center,far,radius+.08,radius+.08,.033,frameColor,28,14);
       for(let i=0;i<22;i++){
@@ -166,17 +210,13 @@ const Habitat = (() => {
       else if(view===3)ell(x,y-.22,far+.05,.25,.055,.012,greens[1],8,4);
       else if(view===1&&i%2===0)ell(x,y-.28,far+.05,round?.29:.59,.36+(i%3)*.11,.012,greens[1],10,6);
       else if(view===4)ell(x,y-.23,far+.05,.23,.07,.013,greens[1],8,4);
-      else if(view===2){
-        const trunk=mix(greens[1],'#4e3a3a',.55);
-        box(x-.021,y-.22,far+.05,x+.021,y+.11,far+.062,trunk);
-        ell(x,y+.14,far+.07,.14,.23,.024,greens[1],8,5);
-      }else if(view===0)ell(x,y,far+.05,.18,.13+(i%3)*.07,.02,greens[1],8,4);
+      else if(view===2||view===0)foliage(x,y,i);
     }
-    if(env.weather>=2){
-      const snowy=env.weather===3;
+    if(env.weather>=2||env.season===3){
+      const snowy=env.weather===3||env.season===3&&env.weather!==2;
       const wet=mix(snowy?'#4b596c':'#293755',snowy?'#eef1f4':'#95aab5',env.daylight*.82);
       const span=round?radius*.53:half-.06, y=low+(round?.26:.08);
-      pane(-.28-span,-.28+span,y,y+.11,far+.078,wet);
+      pane(-.28-span,-.28+span,y,y+(snowy?.19:.08),far+.078,wet);
     }
     if(!round){
       const bars=style===1?3:style===4?5:1;
@@ -206,6 +246,6 @@ const Habitat = (() => {
     }
     if(trim>=2)for(const x of [-7.7,7.4])box(x,0,back+.06,x+.22,3.48,back+.23,trim===2?'#9e7e66':'#d2b494');
   }
-  return {catalogue,defaults,themes,devices,sanitize,climate,advance,feel,output,activity,roomTint,lampMeshes,
+  return {catalogue,defaults,themes,devices,sanitize,climate,advance,feel,output,localEffect,activity,activityAt,actionWeight,roomTint,lampMeshes,
     seasonNames,weatherNames,floors,walls,windowMeshes,lightBlend:mix};
 })();
