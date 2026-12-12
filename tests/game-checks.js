@@ -63,6 +63,19 @@
       dialog.querySelectorAll('select')[0].selectedIndex=2;
       dialog.querySelector('form').requestSubmit();
       check(habitatState.furniture.heater.on && habitatBlockers().length>0, 'ストーブの設置と衝突領域');
+      const heater = Habitat.devices.heater;
+      const box = canvas.getBoundingClientRect();
+      const [heaterX, heaterY] = projectWorld([heater.x,.55,heater.z]);
+      const tapHeater = () => {
+        for(const type of ['pointerdown','pointerup'])canvas.dispatchEvent(new PointerEvent(type,{
+          bubbles:true, cancelable:true, pointerType:'touch', pointerId:92,
+          clientX:box.left+heaterX, clientY:box.top+heaterY,
+        }));
+      };
+      tapHeater();
+      check(!habitatState.furniture.heater.on, '箱庭上のタップでストーブをオフにする');
+      tapHeater();
+      check(habitatState.furniture.heater.on, '箱庭上のタップでストーブをオンにする');
       habitatDebugDialog();
       check(dialog.querySelector('pre').textContent.includes('快適度'), '生活環境のデバッグ表示');
       dialog.close();

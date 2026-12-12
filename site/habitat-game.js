@@ -93,26 +93,30 @@ function habitatFurnitureMeshes({box,ell},now){
     }
   }
 }
-function habitatTouch(event){
+function habitatControlAt(event){
   const touch=pointerXY(event);
   const controls=['heater','fan','meter'].filter(key=>habitatState.furniture[key].installed&&habitatAvailable(key))
     .map(key=>[key,Habitat.devices[key].x,key==='fan'?1.3:key==='heater'?.55:.27,Habitat.devices[key].z]);
   if(habitatState.furniture.kotatsu.installed&&habitatAvailable('kotatsu'))controls.push(['kotatsu',shelter.x,2.18,shelter.z]);
   for(const [key,x,y,z] of controls){
     const [sx,sy]=projectWorld([x,y,z]);
-    if(Math.hypot(sx-touch[0],sy-touch[1])>Math.max(16,screenScale()*.62))continue;
-    if(key==='meter')habitatMessage('室温 '+habitatNow.room.toFixed(1)+' ℃');
-    else{
-      const device=habitatState.furniture[key];
-      habitatTick();
-      device.on=!device.on;
-      roomKey='';
-      saveWrite();
-      habitatMessage(Habitat.devices[key].name+(device.on?'をオンにしました':'をオフにしました'));
-    }
-    return true;
+    if(Math.hypot(sx-touch[0],sy-touch[1])<=Math.max(16,screenScale()*.62))return key;
   }
-  return false;
+  return null;
+}
+function habitatOperate(key){
+  if(!habitatState.furniture[key].installed||!habitatAvailable(key))return;
+  if(key==='meter'){habitatMessage('室温 '+habitatNow.room.toFixed(1)+' ℃');return;}
+  const device=habitatState.furniture[key];
+  habitatTick();
+  device.on=!device.on;
+  roomKey='';
+  if(!saveWrite()){
+    device.on=!device.on;
+    habitatMessage('電源の変更を保存できませんでした');
+    return;
+  }
+  habitatMessage(Habitat.devices[key].name+(device.on?'をオンにしました':'をオフにしました'));
 }
 let habitatMessageTimer;
 function habitatMessage(message){
@@ -418,13 +422,6 @@ function installHabitatUI(){
   $('habitatFirst').hidden=!habitatFirstRun;
   $('habitatFirst').onclick=()=>habitatProfileDialog(true);
   for(const button of document.querySelectorAll('[data-appearance-preview]'))button.onclick=()=>habitatStandardPreview(button);
-  let tap;
-  canvas.addEventListener('pointerdown',event=>{tap=[event.pointerId,event.clientX,event.clientY];},true);
-  canvas.addEventListener('click',event=>{
-    if(!tap||Math.hypot(event.clientX-tap[1],event.clientY-tap[2])>10)return;
-    tap=null;
-    if(!layoutEditing&&!collectionEditing)habitatTouch(event);
-  });
   setInterval(()=>{if(!document.hidden)habitatTick();},30000);
   setInterval(()=>{
     if(document.hidden||layoutEditing||collectionEditing||window.__pauseTest||lifetime.departed)return;
