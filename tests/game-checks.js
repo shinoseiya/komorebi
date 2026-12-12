@@ -19,7 +19,7 @@
     try {
       const audio = toggleCatAudio();
       check(window.__breedBoot63.ready && !window.__breedBoot63.failed, $('breedBoot63').textContent);
-      check(localStorage.getItem(SAVE_KEY), '初回保存');
+      check(!$('careWelcome').hidden && !localStorage.getItem(SAVE_KEY), '初回画面は猫を迎える前だけ表示');
       check($('k68cats').querySelectorAll('[data-id]').length === 1, '初期1頭');
       draw(true);
       check(canvas.width > 0 && canvas.height > 0, '描画サイズ');
@@ -33,13 +33,17 @@
       window.__pauseTest = true;
 
       const oldMainId = catMainId();
-      habitatProfileDialog(true);
+      $('careWelcomeStart').click();
       const dialog = $('habitatDialog');
       check(dialog.querySelector('img').src.startsWith('data:image/jpeg'), '初期外見のモデルプレビュー');
+      dialog.close();
+      check(!localStorage.getItem(SAVE_KEY) && !$('careWelcome').hidden,'初回作成キャンセルで未保存');
+      $('careWelcomeStart').click();
       dialog.querySelector('input').value = 'こはる';
       dialog.querySelectorAll('select')[3].selectedIndex = 3;
       dialog.querySelector('form').requestSubmit();
       check(catMainId()===oldMainId && lifetime.name==='こはる' && lifetime.traits.body>1, '外見の初期設定');
+      check($('careWelcome').hidden && localStorage.getItem(SAVE_KEY),'迎え入れ後に初回画面を終了して保存');
       const profile = saveSnapshot();
       check(renameResident(oldMainId,'小春') && catMainId()===oldMainId &&
         equals(lifetime.genome,profile.lifetime.genome), '改名後のIDと遺伝情報');
@@ -246,6 +250,61 @@
       breeding.pending.remaining = 0;
       breedTick(0);
       check(companions.length === 2 && companions.some(cat => cat.id === pendingId), '子猫が誕生し3頭');
+      const beforeCare=saveSnapshot();
+      const kitten=companions.find(cat=>cat.id===pendingId);
+      const adult=companions.find(cat=>cat.id!==pendingId);
+      [posX,posZ]=[0,2];
+      Object.assign(kitten,{x:2,z:8,yaw:0});
+      Object.assign(adult,{x:-2,z:8,yaw:0});
+      multiSet(kitten,'watch',10);
+      multiSet(adult,'watch',10);
+      beginLife('watch','接触試験の準備');
+      setRoomZoom(1);
+      draw(true);
+      const pointFor=(cat,part)=>{
+        const mesh=careFrame.meshes.get(cat.id);
+        if(!mesh)return null;
+        const verts=careProject(mesh.vertices,mesh.x,mesh.z,mesh.yaw);
+        for(let i=0;i<verts.length;i+=9){
+          if((V[i+2]<-1.08)!==(part==='tail'))continue;
+          const x=verts[i],y=verts[i+1],hit=careHit(x,y);
+          if(hit?.id===cat.id&&hit.part===part)return [x,y];
+        }
+        return null;
+      };
+      const babyPoint=pointFor(kitten,'body'),adultPoint=pointFor(adult,'body'),mainPoint=pointFor({id:catMainId()},'body');
+      check(babyPoint&&adultPoint&&mainPoint,'個体の実描画から主猫・同居猫・子猫を判定');
+      const adultTrust=adult.needs.trust, mainTrust=needs.trust;
+      Object.assign(kitten.needs,{trust:80,fun:85,energy:85});
+      careSelectTool('brush');
+      careStart(21,careHit(...babyPoint),...babyPoint);
+      check(!$('careBrush').hidden&&careStroke.cat===kitten.id,'ブラシが子猫の接触位置に表示され対象を固定');
+      careStroke.last=performance.now()-500;
+      careMove({pointerId:21},...adultPoint);
+      check(!careStroke&&$('careBrush').hidden,'指が別の猫に移るとブラシを終了');
+      careSelectTool('');
+      careReact(kitten.id,'brush',1,1);
+      check(kitten.needs.trust>80&&adult.needs.trust===adultTrust&&needs.trust===mainTrust,'ブラシの効果は触れた子猫だけ');
+      const tail=pointFor(kitten,'tail')??pointFor(adult,'tail');
+      check(tail&&careHit(...tail).part==='tail','描画された尻尾の判定');
+      for(let i=0;i<10;i++)careReact(kitten.id,'tail');
+      check(careLast.stage>=4&&contactState73(kitten.id).load>=6,'繰り返しの尻尾接触で怒り・拒絶');
+      const tense=careStateSnapshot();
+      tense[kitten.id].at=Date.now()-600000;
+      careRestore(tense);
+      check(contactState73(kitten.id).load===0,'不在時間後に不快感が回復');
+      const snackPoint=projectWorld([2,0,11]);
+      check(careDrop(...snackPoint)&&!careDrop(...snackPoint),'床のおやつと連続設置防止');
+      const snackRandom=Math.random;
+      try{
+        Math.random=()=>.04;
+        check(careSnackOffer(kitten.id)&&kitten.action==='move'&&careSnack.claim===kitten.id,'子猫はおやつのそばへ歩く');
+      }finally{Math.random=snackRandom;}
+      for(let i=0;i<480&&careSnack;i++)simStep79(.05);
+      check(!careSnack&&kitten.action==='groom','おやつを食べた個体が毛づくろいに移る');
+      saveApply(beforeCare);
+      check($('careWelcome').hidden,'既存データを戻すと初回画面が出ない');
+      log('3頭の個体別接触と尻尾・子猫のブラッシング・おやつへの歩行と摂食・怒りと不在回復');
       draw(true);
       const before = saveSnapshot();
       const absent = absenceModel(before, 2 * 3600000);
