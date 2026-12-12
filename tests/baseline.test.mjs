@@ -18,7 +18,8 @@ test('Ver.79 model, poses, recordings, save structure, aging and breeding are pr
     [/^function breedStart\(\).*$/m, 'acc4d7eaa5b64adb8e01812c2ee3b457f1643852771bdd414eec23cbda6ed0b8'],
   ];
   for (const [pattern, expected] of sections) {
-    assert.equal(createHash('sha256').update(scripts[1].match(pattern)[0]).digest('hex'), expected);
+    const originalParts = scripts[1].match(pattern)[0].replace('habitat:structuredClone(habitatState),','');
+    assert.equal(createHash('sha256').update(originalParts).digest('hex'), expected);
   }
   assert.match(scripts[1], /const SAVE_KEY='komorebi\.progress\.v61'.*SAVE_SCHEMA=6/);
 });

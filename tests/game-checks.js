@@ -3,6 +3,7 @@
   const panel = document.createElement('section');
   panel.style.cssText = 'position:fixed;z-index:9999;top:8px;left:8px;right:8px;max-height:55vh;overflow:auto;background:white;border:1px solid #333;padding:10px';
   const run = document.createElement('button');
+  run.id = 'qa-run';
   run.textContent = 'ゲーム本体を試験';
   const output = document.createElement('pre');
   output.style.whiteSpace = 'pre-wrap';
@@ -30,6 +31,50 @@
       audioMute();
       log('内蔵音源81件・Web Audioの開始・オン時の鳴き声');
       window.__pauseTest = true;
+
+      const oldMainId = catMainId();
+      habitatProfileDialog(true);
+      const dialog = $('habitatDialog');
+      check(dialog.querySelector('img').src.startsWith('data:image/jpeg'), '初期外見のモデルプレビュー');
+      dialog.querySelector('input').value = 'こはる';
+      dialog.querySelectorAll('select')[3].selectedIndex = 3;
+      dialog.querySelector('form').requestSubmit();
+      check(catMainId()===oldMainId && lifetime.name==='こはる' && lifetime.traits.body>1, '外見の初期設定');
+      const profile = saveSnapshot();
+      check(renameResident(oldMainId,'小春') && catMainId()===oldMainId &&
+        equals(lifetime.genome,profile.lifetime.genome), '改名後のIDと遺伝情報');
+
+      const setup = layoutRead();
+      habitatInteriorDialog();
+      const theme = dialog.querySelector('select');
+      theme.selectedIndex=2;
+      theme.dispatchEvent(new Event('change'));
+      dialog.querySelector('button').click();
+      check(dialog.querySelector('img').src.startsWith('data:image/jpeg'), '内装プレビュー');
+      dialog.close();
+      check(habitatState.interior.floor===0, '内装プレビューの取り消し');
+      habitatInteriorDialog();
+      const savedTheme = dialog.querySelector('select');
+      savedTheme.selectedIndex=2;
+      savedTheme.dispatchEvent(new Event('change'));
+      dialog.querySelector('form').requestSubmit();
+      check(habitatState.interior.floor===3 && equals(layoutRead(),setup), '内装セット適用と家具の位置');
+      habitatFurnitureDialog();
+      dialog.querySelectorAll('select')[0].selectedIndex=2;
+      dialog.querySelector('form').requestSubmit();
+      check(habitatState.furniture.heater.on && habitatBlockers().length>0, 'ストーブの設置と衝突領域');
+      habitatDebugDialog();
+      check(dialog.querySelector('pre').textContent.includes('快適度'), '生活環境のデバッグ表示');
+      dialog.close();
+      const priorOverride = habitatOverride;
+      habitatOverride = {season:3,time:23,room:12};
+      habitatTick();
+      const warming = habitatRest('cold-visit',0,8,12,false);
+      check(warming && warming[0]<0 && warming[1]>8, '寒いと安全なストーブ付近に向かう');
+      check(habitatRest('cold-visit',0,8,12,false)===null, '温度行動の連続切り替えを抑止');
+      habitatOverride = priorOverride;
+      habitatTick();
+      log('初期外見・日本語の改名・内装プレビューと保存・ストーブを選ぶ行動・環境デバッグ');
 
       const room = document.querySelector('.scene');
       const height = room.clientHeight;
@@ -102,6 +147,8 @@
       const restored = JSON.parse(localStorage.getItem(SAVE_KEY));
       check(breeding.pending?.childId === pendingId && restored.breeding.pending.childId === pendingId &&
         equals(restored.companions[0].genome, backup.companions[0].genome) &&
+        restored.habitat.epoch === backup.habitat.epoch &&
+        equals(restored.habitat.interior, backup.habitat.interior) && restored.habitat.furniture.heater.on &&
         equals(restored.album78, backup.album78) && equals(restored.collection, backup.collection), 'JSON復元の永続内容');
       log('保存・JSON復元（個体、遺伝、繁殖途中、写真、家具）');
 
@@ -135,4 +182,5 @@
       log('FAIL ' + error.message);
     }
   });
+  if(location.hash==='#qa-run')run.click();
 })();

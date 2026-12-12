@@ -6,6 +6,7 @@ if (!output) throw Error('node tests/game-browser.mjs <既存のゲームと別�
 const source = new URL('../site/index.html', import.meta.url);
 const html = await readFile(source, 'utf8');
 const test = await readFile(new URL('game-checks.js', import.meta.url), 'utf8');
+const habitatScripts = await Promise.all(['habitat.js', 'habitat-game.js'].map(name=>readFile(new URL(name, source),'utf8')));
 const target = resolve(output);
 const storage = `<script>
 {
@@ -26,6 +27,7 @@ const fallback = mode === '--fallback' ? `<script>
 }
 </script>` : '';
 await writeFile(target, html
+  .replace(/<script src="\.\/habitat(?:-game)?\.js"><\/script>/g, () => '<script>\n'+habitatScripts.shift()+'\n</script>')
   .replace(/<link rel="(?:manifest|apple-touch-icon|icon)"[^>]*\/>/g, '')
   .replace('<body>', () => '<body>' + storage + fallback)
   .replace('<script src="./pwa.js" defer></script><script type="module" src="./integration/nakama-link.js"></script>', '')
