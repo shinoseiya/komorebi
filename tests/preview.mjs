@@ -71,6 +71,6 @@ export async function startPreview(port = 0, baselineFile) {
 }
 
 if (globalThis.process?.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { url } = await startPreview(Number(process.argv[2] || 0));
+  const { url } = await startPreview(Number(process.argv[2] || 0), process.argv[3]);
   console.log(url);
 }

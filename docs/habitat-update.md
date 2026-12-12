@@ -34,11 +34,11 @@
 | 種別 | パス |
 |---|---|
 | 新規 | `site/habitat.js`、`site/habitat-game.js`、`tests/habitat.test.mjs`、この記録 |
-| 変更 | `site/index.html`、`site/sw.js`、`tests/baseline.test.mjs`、`tests/game-browser.mjs`、`tests/game-checks.js`、`README.md`、`CHANGELOG.md` |
+| 変更 | `site/index.html`、`site/sw.js`、`tests/baseline.test.mjs`、`tests/game-browser.mjs`、`tests/game-checks.js`、`tests/preview.mjs`、`README.md`、`CHANGELOG.md` |
 
 ## 起動・試験
 
-リポジトリで `node tests/preview.mjs` を実行し、表示されたローカルURLをブラウザで開く。GitHub Pagesでは既存ワークフローが `site/` を配布する。
+リポジトリで `node tests/preview.mjs` を実行し、表示されたローカルURLをブラウザで開く。ZIPから展開した場合は同じフォルダーで `node tests/preview.mjs 0 site/index.html` を実行すると、Gitなしでゲームを試せる。GitHub Pagesでは既存ワークフローが `site/` を配布する。
 
 - `node --test` で22件成功。時間帯、季節境界、天候の再現、旧データの補完、暖房の漸進、局所温度と補正上限、PWAの配布キャッシュと更新失敗、BBSリンクなどを検証。
 - Windows ChromeのWebGLと、WebGLを無効にした2D代替描画で、ゲーム起動、猫のモデルプレビュー、改名後のID・遺伝情報、内装の確定と取り消し、ストーブ設置、JSON復元、繁殖・世代交代、家具購入、写真、音声を検証。WebGLでは寒いときのストーブ付近の選択と、タッチイベントによる電源の切り替えも確認。テストHTMLは `node tests/game-browser.mjs <新しいHTMLのパス>` で生成する。グラフィックスを切り替える場合は `--fallback` を追加する。
