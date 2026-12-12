@@ -19,7 +19,13 @@ test('Ver.79 model, poses, recordings, save structure, aging and breeding are pr
   ];
   for (const [pattern, expected] of sections) {
     const originalParts = scripts[1].match(pattern)[0].replace('habitat:structuredClone(habitatState),','')
-      .replace('let layout=layoutRead(false);','let layout=layoutRead();');
+      .replace('care:careStateSnapshot(),','')
+      .replace('let layout=layoutRead(false);','let layout=layoutRead();')
+      .replace(',lifeActive?careGestureWeight(catDrawId||catMainId()):0','')
+      .replace('Math.max(emotion?.happy||0,lifeActive?careHappyWeight(catDrawId||catMainId()):0)','(emotion?.happy||0)')
+      .replace("['eat','drink','careSnackEat'].includes(lifeAction)){let e=lifeEatBlend","['eat','drink'].includes(lifeAction)){let e=lifeEatBlend")
+      .replace("||lifeAction==='careSnackSniff'","")
+      .replace(/^  if\(lifeActive&&l.front&&l.side===-1\)\{const strike=carePawWeight[^\n]+\n/m,'');
     assert.equal(createHash('sha256').update(originalParts).digest('hex'), expected);
   }
   assert.match(scripts[1], /const SAVE_KEY='komorebi\.progress\.v61'.*SAVE_SCHEMA=6/);

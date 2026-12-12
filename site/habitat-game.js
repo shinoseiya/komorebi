@@ -350,13 +350,16 @@ function habitatProfileDialog(first){
     if(!first&&!confirm('主猫の外見と遺伝情報を再設定しますか？年齢・生活記録・親密度は引き継がれます。'))return '変更を取り消しました。';
     if(first&&!name.value.trim())return '猫の名前を入力してください。';
     const previous={name:lifetime.name,traits:lifetime.traits,genome:lifetime.genome,coat};
+    const onboarding=habitatFirstRun;
     if(first)lifetime.name=name.value.trim();
     activeTraits=lifetime.traits=traits();
     coat=Number(color.value);
     lifetime.genome=geneFounder(catMainId(),activeTraits,coat,personality);
     $('coat').value=String(coat);
     recolor();
+    if(first)habitatFirstRun=false;
     if(!saveWrite()){
+      habitatFirstRun=onboarding;
       ({coat}=previous);
       Object.assign(lifetime,{name:previous.name,traits:previous.traits,genome:previous.genome});
       activeTraits=lifetime.traits;
@@ -364,6 +367,7 @@ function habitatProfileDialog(first){
       recolor();
       return '外見を保存できませんでした。';
     }
+    careOnboarding();
     $('habitatFirst').hidden=true;
     lifetimeUIKey='';
     lifetimeRefresh();
