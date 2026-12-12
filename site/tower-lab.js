@@ -1,0 +1,158 @@
+/* Opt-in prototype. Routes are defined in the tower's own coordinates. */
+const TowerLab=(()=>{
+  const decks=[[-2.72,0],[-.77,.82],[.88,1.66]];
+  const mix=(a,b,t)=>a+(b-a)*t;
+  const limit=t=>Math.max(0,Math.min(1,t));
+  const ease=t=>{const u=limit(t);return u*u*(3-2*u);};
+  function sample(from,to,t,output={}){
+    const u=limit(t),up=to>from,begin=decks[from][1],end=decks[to][1];
+    const reach=up?ease(u/.68):ease((u-.09)/.83);
+    const arc=Math.sin(Math.PI*u);
+    output.progress=ease(u);
+    output.y=mix(begin,end,reach)+(up?.22:.13)*arc;
+    output.pitch=(up?-.46:.41)*arc*(1-ease((u-.73)/.29));
+    output.extend=arc*(up?1:.47);
+    output.front=ease((u-.53)/.30)*(1-ease((u-.93)/.10));
+    output.hind=Math.sin(Math.PI*limit(u/.39))*(up?1:.54);
+    return output;
+  }
+  return {decks,sample};
+})();
+const towerLab={angle:-.57,level:0,from:0,to:0,ascending:true,speed:1,step:false,
+  flight:{pitch:0,extend:0,front:0,hind:0}};
+function towerLabPoint(level){
+  const [x]=TowerLab.decks[level];
+  return [tower.x+Math.cos(towerLab.angle)*x,tower.z-Math.sin(towerLab.angle)*x];
+}
+function towerLabHeading(up){return (up?Math.PI/2:-Math.PI/2)+towerLab.angle;}
+function towerLabClear(){
+  const floor=towerLabPoint(0);
+  return towerFloorClear(floor);
+}
+function towerLabCanInstall(){
+  const layout=layoutRead();
+  const center=[tower.x,tower.z];
+  const floor=towerLabPoint(0);
+  return pointClear(floor)&&Object.entries(layoutDefs).every(([key,item])=>
+    !layoutActive(key,layout)||distance(layout[key],center)>1.98+Math.hypot(item.rx,item.rz));
+}
+function towerLabReset(){
+  towerLab.level=towerLab.from=towerLab.to=0;towerLab.ascending=true;
+  towerLab.flight.pitch=towerLab.flight.extend=towerLab.flight.front=towerLab.flight.hind=0;
+}
+function towerLabTime(dt){
+  if(towerLab.step){towerLab.step=false;return 1/30;}
+  return dt*towerLab.speed;
+}
+function towerLabStart(goal){
+  towerLab.from=towerLab.level;towerLab.to=goal;
+  const ascending=goal>towerLab.level;
+  towerFrom=[posX,posZ];towerTo=towerLabPoint(goal);
+  yaw=targetYaw=towerLabHeading(ascending);
+  setPose('stand');
+  towerSet(ascending?'towerUp':'towerDown',ascending?'足場へ跳び乗る':'下の足場へ降りる',ascending?.46:.43);
+}
+function towerLabUpdate(){
+  const action=lifeAction,u=clamp(lifeElapsed/lifeDuration,0,1);
+  towerAir=0;
+  if(action==='towerPrep'&&u>=1){
+    if(!towerEligible()||!towerLabClear()){towerReset();lifeAction='idle';beginLife('watch','台から離れて様子を見る');return;}
+    towerLabStart(towerLab.level+1);return;
+  }
+  if(action==='towerUp'||action==='towerDown'){
+    const pose=TowerLab.sample(towerLab.from,towerLab.to,u,towerLab.flight);
+    towerY=pose.y;towerAir=pose.extend;
+    posX=playMix(towerFrom[0],towerTo[0],pose.progress);
+    posZ=playMix(towerFrom[1],towerTo[1],pose.progress);
+    if(u>=1){
+      towerLab.level=towerLab.to;towerY=TowerLab.decks[towerLab.level][1];towerAir=0;
+      setPose('down');towerSet('towerLand','前足から着地して姿勢を整える',.23);
+    }
+    return;
+  }
+  if(action==='towerLand'&&u>=1){
+    if(towerLab.level===0){
+      const next=towerPending;towerReset();lifeAction='idle';towerCooldown=28;
+      if(next)next();else beginLife('watch','床に戻る');
+    }else if(towerLab.ascending&&towerLab.level===1&&!towerPending&&!towerRemove){
+      setPose('down');towerSet('towerPrep','最上段を見上げる',.62);
+    }else if(towerLab.ascending&&towerLab.level===2){
+      setPose('sit');towerSet('towerWatch','最上段で周囲を見渡す',5.8);startGesture('watch');
+    }else{
+      towerLab.ascending=false;setPose('stand');towerSet('towerDownPrep','下の着地点を見る',.68);
+    }
+    return;
+  }
+  if(action==='towerDownPrep'&&u>=1){
+    if(towerLab.level===1&&!towerLabClear()){towerSet('towerDownPrep','床が空くまで待つ',.9);return;}
+    towerLabStart(towerLab.level-1);return;
+  }
+  if(action==='towerWatch'||action==='towerNap'){
+    if(towerPending||towerRemove||lifeIntent||needs.water<48||needs.sat<47||Math.max(litter.urge,litter.bowel)>=70){towerLabDescend();return;}
+    if(u>=1&&action==='towerWatch'&&(towerNapWanted||Math.random()<.62)){
+      setPose('down');towerSet('towerNap','高い足場でひと休み',9);return;
+    }
+    if(u>=1)towerLabDescend();
+  }
+}
+function towerLabDescend(pending=null){
+  if(pending)towerPending=pending;
+  towerLab.ascending=false;
+  if(towerFlight()||lifeAction==='towerLand'||lifeAction==='towerDownPrep')return;
+  if(towerLab.level>0){setPose('stand');towerSet('towerDownPrep','下の着地点を見る',.68);return;}
+  if(lifeAction==='towerPrep'){
+    const next=towerPending;towerReset();lifeAction='idle';
+    if(next)next();else beginLife('watch','跳び乗るのをやめる');
+  }
+}
+function towerLabRequest(nap=false){
+  if(!towerEligible()||towerBusy()||litterBusy()||!towerLabClear())return false;
+  towerLab.ascending=true;towerNapWanted=nap;
+  goLife(towerLabPoint(0),'towerPrep','タワーの足元へ歩く');
+  return lifeAction==='move'&&lifeNext==='towerPrep';
+}
+function towerLabMesh(quad){
+  const c=Math.cos(towerLab.angle),s=Math.sin(towerLab.angle);
+  const at=(x,y,z)=>[tower.x+x*c+z*s,y,tower.z-x*s+z*c];
+  function plank(x,z,h,w,d,thickness,top,side){
+    const corners=(y)=>[at(x-w,y,z-d),at(x+w,y,z-d),at(x+w,y,z+d),at(x-w,y,z+d)];
+    const a=corners(h),b=corners(h-thickness);
+    quad(a[0],a[3],a[2],a[1],top);
+    for(let i=0;i<4;i++){const j=(i+1)%4;quad(b[i],a[i],a[j],b[j],side);}
+  }
+  function post(x,z,h){
+    for(let i=0;i<10;i++){
+      const a=i*Math.PI/5,b=(i+1)*Math.PI/5;
+      const ring=(t,y)=>at(x+.17*Math.cos(t),y,z+.17*Math.sin(t));
+      for(let j=0;j<8;j++)quad(ring(a,h*j/8),ring(a,h*(j+1)/8),ring(b,h*(j+1)/8),ring(b,h*j/8),j%2?'#bca581':'#a98e6c');
+    }
+  }
+  plank(.1,0,.12,1.74,.83,.12,'#b49776','#92745d');
+  post(-.83,.12,.75);post(.9,-.25,1.60);
+  plank(-.77,0,.82,.9,.77,.13,'#aec0a0','#819477');
+  plank(.88,0,1.66,1.05,.83,.15,'#c6d4b8','#91a484');
+  plank(.88,-.77,1.75,1.05,.06,.10,'#abbd9a','#91a484');
+  plank(1.88,0,1.75,.05,.73,.10,'#abbd9a','#91a484');
+}
+function towerLabDialog(){
+  const panel=habitatEditor('キャットタワー試作');
+  const note=document.createElement('p');note.textContent='開発用。隠れ家を収納し、タワーを設置してから試します。';
+  panel.form.append(note);
+  const speed=habitatSelect(panel.form,'再生速度',['通常','1/2倍','1/4倍','一時停止'],[1,.5,.25,0].indexOf(towerLab.speed));
+  speed.onchange=()=>{towerLab.speed=[1,.5,.25,0][Number(speed.value)];};
+  for(const [name,run] of [
+    ['タワーの表示を切り替える',()=>{const box=$('roomTower');box.checked=!box.checked;box.dispatchEvent(new Event('change'));draw();}],
+    ['最上段に静止配置',()=>{
+      if(!roomOptions.tower||towerBusy())return;
+      [posX,posZ]=towerLabPoint(2);towerLab.level=2;towerY=TowerLab.decks[2][1];
+      yaw=targetYaw=towerLabHeading(false);setPose('sit');towerSet('towerWatch','最上段の接地を試す',60);draw();
+    }],
+    ['床から飛び乗る',()=>{towerLabRequest(true);panel.dialog.close();}],
+    ['床へ飛び降りる',()=>{towerLabDescend();panel.dialog.close();}],
+    ['コマ送り',()=>{towerLab.speed=0;speed.value='3';towerLab.step=true;simStep79(1/30);draw();drawRig();}],
+    ['骨格と経路の表示を切り替える',()=>{$('rigShow').checked=!$('rigShow').checked;drawRig();}],
+  ]){
+    const b=document.createElement('button');b.type='button';b.textContent=name;b.onclick=run;panel.form.append(b);
+  }
+  panel.open();
+}

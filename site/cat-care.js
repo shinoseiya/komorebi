@@ -16,7 +16,7 @@ const CatCare=(()=>{
     const names=['energy','affection','curiosity','tolerance','caution','appetite','whim'];
     const base=bases[personality]??bases.calm;
     const record=Object.fromEntries(names.map((key,i)=>[key,clamp(base[i]+.36*bias(id+':'+key),.15,.85)]));
-    record.likes=Object.fromEntries(['pet','brush','snack','bed','shelter','ball','yarn','mouse','feather'].map(key=>
+    record.likes=Object.fromEntries(['pet','brush','snack','bed','shelter','ball','yarn','mouse','feather','kickDoll'].map(key=>
       [key,clamp(.50+.66*bias(id+':like:'+key)+(key==='pet'?(record.affection-.5)*.25:0),.14,.86)]));
     return record;
   }

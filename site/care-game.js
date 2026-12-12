@@ -137,16 +137,17 @@ function careEngaged(id){
   return careStroke?.cat===id&&careStroke.stroking||time<(careVisuals.get(id)?.hold??0);
 }
 function careChoice(id,p,action){
-  return CatCare.choice(careProfile(id,p),action,contactState73(id).load,toyKind());
+  return CatCare.choice(careProfile(id,p),action,contactState73(id).load,toyType==='kickDoll'?toyType:toyKind());
 }
 function careReact(id,kind,speed=0,seconds=0){
   const row=careRow(id);
   if(!row)return false;
   const state=contactState73(id),traits=careProfile(id,row.personality);
+  const aboveFloor=row.main&&['towerWatch','towerNap'].includes(row.action);
   const busy=['eat','drink','careSnackEat','litterUse','relaxRise'].includes(row.action)||
     litterActions.includes(row.action)||row.action==='move'||row.action.startsWith('cat')||
-    row.needs.water<38||row.needs.sat<32&&foodStock>0||row.main&&(shelterBusy()||towerBusy());
-  const resting=['rest','sleep','bedSleep','coolRest','catRest','doze',...relaxActions].includes(row.action);
+    row.needs.water<38||row.needs.sat<32&&foodStock>0||row.main&&(shelterBusy()||towerBusy()&&!aboveFloor);
+  const resting=aboveFloor||['rest','sleep','bedSleep','coolRest','catRest','doze',...relaxActions].includes(row.action);
   const ready=habitatFeel(row.x,row.z,row.ageMonths).activity;
   state.trust=row.needs.trust;
   const result=CatCare.response(state.load,kind,{traits,trust:row.needs.trust,fun:row.needs.fun,

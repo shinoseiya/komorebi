@@ -63,6 +63,75 @@
       savedTheme.dispatchEvent(new Event('change'));
       dialog.querySelector('form').requestSubmit();
       check(habitatState.interior.floor===3 && equals(layoutRead(),setup), '内装セット適用と家具の位置');
+      const playSetup=saveSnapshot();
+      const playPointerEvent=(type,x,y)=>{const rect=canvas.getBoundingClientRect();
+        canvas.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,pointerId:87,
+          clientX:rect.left+x*rect.width/canvas.clientWidth,clientY:rect.top+y*rect.height/canvas.clientHeight}));
+      };
+      $('k68play').click();
+      $('playFeather').click();
+      check(playTool==='feather'&&toyType==='feather'&&$('touchMode').value==='feather','猫じゃらしの直接操作');
+      const [lureX,lureY]=projectWorld([stations.toy[0],.10,stations.toy[1]]);
+      playPointerEvent('pointerdown',lureX,lureY);
+      playPointerEvent('pointermove',lureX+22,lureY-18);
+      check(toyDrag&&$('playLine').getAttribute('d').startsWith('M'),'操作に猫じゃらしのひもが追従');
+      playPointerEvent('pointercancel',lureX+22,lureY-18);
+      check(!toyDrag&&playPointer===null&&!$('playLine').getAttribute('d'),'猫じゃらしの操作キャンセル');
+      $('playToolEnd').click();
+      check(!playTool&&$('touchMode').value==='touch','ふれあい操作に戻る');
+      $('k68play').click();
+      $('playBall').click();
+      check(playTool==='ball'&&toyType==='ball','ボールを転がす操作を選ぶ');
+      const [ballX,ballY]=projectWorld([stations.toy[0],toyCenterHeight(),stations.toy[1]]);
+      playPointerEvent('pointerdown',ballX,ballY);
+      playPointerEvent('pointermove',ballX+37,ballY+12);
+      playPointerEvent('pointerup',ballX+37,ballY+12);
+      check(Math.hypot(toyVX,toyVZ)>.1,'ボールをなぞると転がる');
+      playToolStop();
+      collectionPoints=50;
+      for(const id of ['kickDoll','bedPlatform','tunnel'])check(collectionBuy(id),'新しい持ち物 '+id);
+      check(collectionEquip('kickDoll')&&toyKind()==='yarn','けりぐるみと既存の抱え込み');
+      check(collectionEquip('bedPlatform')&&Math.abs(bedSurface(...stations.rest)-.332)<.001,'低い台の接地高さ');
+      check(collectionEquip('tunnel'),'トンネルを設置して両端の通路を検証');
+      const oldRandomPlay=Math.random;
+      try{
+        Math.random=()=>.5;
+        for(const side of [1,-1]){
+          tunnel.side=side;
+          [posX,posZ]=tunnelPoint(side*(tunnelLength+1.19));
+          yaw=targetYaw=tunnelHeading(side);
+          beginLife('shelterInspect','トンネルの試験');
+          let hidden=false;
+          for(let i=0;i<480&&shelterBusy();i++){simStep79(.05);hidden||=tunnel.hidden;}
+          check(hidden&&!shelterBusy()&&(shelterLocal([posX,posZ])[0]-shelter.x)*side<0,'トンネルの反対側へ退出 '+side);
+          check(pointClear([posX,posZ]),'トンネル退出後の位置');
+        }
+      }finally{Math.random=oldRandomPlay;}
+      shelterType='none';
+      $('shelterType').value='none';
+      Object.assign(needs,{energy:90,water:88,sat:85});
+      health=100;
+      check(towerLabCanInstall(),'試作タワーの床を確保');
+      roomOptions.tower=true;
+      roomKey='';
+      draw(true);
+      [posX,posZ]=towerLabPoint(0);
+      yaw=targetYaw=towerLabHeading(true);
+      towerLab.ascending=true;
+      towerNapWanted=true;
+      beginLife('towerPrep','タワーの動作試験');
+      let middle=false,top=false;
+      for(let i=0;i<220&&towerBusy()&&!top;i++){
+        simStep79(.05);middle||=towerLab.level===1;
+        top=towerLab.level===2&&lifeAction==='towerWatch';
+      }
+      check(middle&&top&&Math.abs(towerY-1.66)<1e-7,'床から中段・最上段へ移動し接地');
+      towerLabDescend();
+      for(let i=0;i<220&&towerBusy();i++)simStep79(.05);
+      check(!towerBusy()&&towerLab.level===0&&pointClear([posX,posZ]),
+        '最上段から中段を経由して床に戻る '+JSON.stringify({lifeAction,level:towerLab.level,posX,posZ,clear:pointClear([posX,posZ]),towerY}));
+      saveApply(playSetup);
+      log('直接遊び・けりぐるみ・低い台・トンネルの両端・試作タワーの段階跳躍');
       const oldSave = saveSnapshot();
       oldSave.habitat = {...oldSave.habitat,version:1,mat:'warm',furniture:{kotatsu:{installed:true,on:true}}};
       oldSave.cat.position = oldSave.room.layout.shelter.slice();

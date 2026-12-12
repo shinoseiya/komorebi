@@ -19,6 +19,13 @@ test('Ver.79 model, poses, recordings, save structure, aging and breeding are pr
   ];
   for (const [pattern, expected] of sections) {
     const originalParts = scripts[1].match(pattern)[0].replace('habitat:structuredClone(habitatState),','')
+      .replace('const expression=lifeActive?playFaceAmount(catDrawId||catMainId()):0;','')
+      .replace(',expression*.83,lifeActive?playAlert(catDrawId||catMainId()):0','')
+      .replace('+.036*expression','').replace('+.11*expression','')
+      .replace("if(toyType==='kickDoll')beat*=playKickPulse(lifeElapsed);",'')
+      .replace('-(towerAir>0?.18*towerLab.flight.extend:0)','')
+      .replace('const flight=towerLab.flight;if(l.front){fy-=.12*flight.front;z+=.17*flight.front;}else{fy+=.18*flight.hind;z-=.14*flight.hind;}','')
+      .replace('expression*(.038+j*.016)*Math.sin(time*(4+expression*5)-j*.55)+','')
       .replace('care:careStateSnapshot(),','')
       .replace('let layout=layoutRead(false);','let layout=layoutRead();')
       .replace(',lifeActive?careGestureWeight(catDrawId||catMainId()):0','')
