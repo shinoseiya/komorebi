@@ -18,7 +18,7 @@
     run.disabled = true;
     try {
       const audio = toggleCatAudio();
-      check(window.__breedBoot63.ready && !window.__breedBoot63.failed, '初期化');
+      check(window.__breedBoot63.ready && !window.__breedBoot63.failed, $('breedBoot63').textContent);
       check(localStorage.getItem(SAVE_KEY), '初回保存');
       check($('k68cats').querySelectorAll('[data-id]').length === 1, '初期1頭');
       draw(true);
@@ -59,32 +59,56 @@
       savedTheme.dispatchEvent(new Event('change'));
       dialog.querySelector('form').requestSubmit();
       check(habitatState.interior.floor===3 && equals(layoutRead(),setup), '内装セット適用と家具の位置');
-      habitatFurnitureDialog();
-      dialog.querySelectorAll('select')[0].selectedIndex=2;
-      dialog.querySelector('form').requestSubmit();
-      check(habitatState.furniture.heater.on && habitatBlockers().length>0, 'ストーブの設置と衝突領域');
-      const heater = Habitat.devices.heater;
-      const box = canvas.getBoundingClientRect();
-      const [heaterX, heaterY] = projectWorld([heater.x,.55,heater.z]);
-      const tapHeater = () => {
-        for(const type of ['pointerdown','pointerup'])canvas.dispatchEvent(new PointerEvent(type,{
-          bubbles:true, cancelable:true, pointerType:'touch', pointerId:92,
-          clientX:box.left+heaterX, clientY:box.top+heaterY,
-        }));
+      const oldSave = saveSnapshot();
+      oldSave.habitat = {...oldSave.habitat,version:1,mat:'warm',furniture:{kotatsu:{installed:true,on:true}}};
+      oldSave.cat.position = oldSave.room.layout.shelter.slice();
+      saveApply(oldSave);
+      check(habitatState.version===2 && !Object.hasOwn(habitatState.furniture,'kotatsu') &&
+        equals(layoutRead().shelter,oldSave.room.layout.shelter) && pointClear([posX,posZ]), 'こたつから隠れ家への安全な移行');
+      check(equals(habitatState.furniture.warm,oldSave.room.layout.rug), '旧暖かいマットの位置');
+      const install = key => {
+        $('layoutSeasonal').value=key;
+        $('layoutSeasonal').dispatchEvent(new Event('change'));
+        $('layoutInstall').click();
       };
-      tapHeater();
-      check(!habitatState.furniture.heater.on, '箱庭上のタップでストーブをオフにする');
-      tapHeater();
-      check(habitatState.furniture.heater.on, '箱庭上のタップでストーブをオンにする');
+      layoutOpen();
+      check(!Array.from($('layoutSeasonal').options).some(o=>o.text.includes('こたつ')), 'こたつを選択肢から廃止');
+      install('heater');
+      const startingAction=lifeAction;
+      const startingPosition=[posX,posZ];
+      $('layoutApply').click();
+      check(!layoutEditing && habitatState.furniture.heater && habitatBlockers().length>0, '模様替えでストーブを設置');
+      check(equals(startingPosition,[posX,posZ]) && startingAction===lifeAction, '季節家具の設置で猫を動かさない');
+      const placement=layoutRead();
+      placement.heater=[-5.4,13];
+      check(layoutCommit(placement)==='' && equals(habitatState.furniture.heater,placement.heater), 'ストーブの移動');
+      layoutOpen();
+      install('fan');
+      $('layoutRemove').click();
+      $('layoutApply').click();
+      check(!layoutEditing && !habitatState.furniture.fan, '季節家具の設置を取り消す');
       habitatDebugDialog();
       check(dialog.querySelector('pre').textContent.includes('快適度'), '生活環境のデバッグ表示');
       dialog.close();
       const priorOverride = habitatOverride;
       habitatOverride = {season:3,time:23,room:12};
       habitatTick();
+      const migratedMat=habitatState.furniture.warm;
+      habitatState.furniture.warm=null;
       const warming = habitatRest('cold-visit',0,8,12,false);
-      check(warming && warming[0]<0 && warming[1]>8, '寒いと安全なストーブ付近に向かう');
+      check(warming?.cold && warming.point[0]<0 && warming.point[1]>8, '寒いと安全なストーブ付近に向かう');
       check(habitatRest('cold-visit',0,8,12,false)===null, '温度行動の連続切り替えを抑止');
+      habitatState.furniture.warm=migratedMat;
+      const matVisit=habitatRest('mat-visit',0,2,12,false);
+      check(matVisit && equals(matVisit.point,migratedMat),'寒いと暖かいマットを選ぶ');
+      check(habitatNow.lamp && habitatActionWeight('rest')>1 && habitatActionWeight('toy')>0, '夜の照明と行動補正');
+      beginLife('doze','夜間行動の試験');
+      check(lifeAction==='doze' && gesture==='drowsy', '既存のうとうと動作');
+      needs.water=30;
+      chooseLife();
+      check(lifeNext==='drink'||lifeAction==='drink','夜でも水飲みを優先する');
+      needs.water=78;
+      beginLife('idle','試験終了');
       habitatOverride = priorOverride;
       habitatTick();
       log('初期外見・日本語の改名・内装プレビューと保存・ストーブを選ぶ行動・環境デバッグ');
@@ -161,7 +185,8 @@
       check(breeding.pending?.childId === pendingId && restored.breeding.pending.childId === pendingId &&
         equals(restored.companions[0].genome, backup.companions[0].genome) &&
         restored.habitat.epoch === backup.habitat.epoch &&
-        equals(restored.habitat.interior, backup.habitat.interior) && restored.habitat.furniture.heater.on &&
+        equals(restored.habitat.interior, backup.habitat.interior) &&
+        equals(restored.habitat.furniture.heater,backup.habitat.furniture.heater) &&
         equals(restored.album78, backup.album78) && equals(restored.collection, backup.collection), 'JSON復元の永続内容');
       log('保存・JSON復元（個体、遺伝、繁殖途中、写真、家具）');
 

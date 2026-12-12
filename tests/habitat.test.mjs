@@ -18,10 +18,23 @@ test('legacy and malformed environment fields get safe, independent defaults', (
   assert.equal(restored.last, epoch);
   assert.equal(restored.interior.wall, 0);
   assert.equal(restored.interior.floor, 3);
-  assert.equal(restored.furniture.heater.on, false);
-  assert.equal(restored.furniture.fan.on, true);
+  assert.equal(restored.furniture.heater, null);
+  assert.deepEqual(Array.from(restored.furniture.fan), [4.6,12]);
   assert.deepEqual(Object.values(habitat.catalogue).map(items => items.length), [10,8,5,5,8,5,4,6,4]);
   assert.equal(Object.keys(habitat.themes).length, 6);
+});
+
+test('version 1 placement migrates once and preserves world data', () => {
+  const legacy={version:1,epoch:epoch-hour,last:epoch,room:16,interior:{floor:3},mat:'warm',
+    furniture:{heater:{installed:true,on:false},kotatsu:{installed:true,on:true},meter:{installed:true}}};
+  const migrated=habitat.sanitize(legacy,epoch,[2,7]);
+  assert.equal(migrated.version,2);
+  assert.equal(migrated.epoch,legacy.epoch);
+  assert.equal(migrated.interior.floor,3);
+  assert.deepEqual(Array.from(migrated.furniture.warm),[2,7]);
+  assert.deepEqual(Array.from(migrated.furniture.heater),[-4.6,12]);
+  assert.equal(Object.hasOwn(migrated.furniture,'kotatsu'),false);
+  assert.deepEqual(habitat.sanitize(migrated,epoch),migrated);
 });
 
 test('seasons follow a 15-day world year and weather survives restart', () => {
@@ -51,38 +64,54 @@ test('local time drives gradual lighting and simulated season drives temperature
   assert.ok(climate(5.5).daylight > 0 && climate(5.5).daylight < climate(12).daylight);
   assert.ok(climate(17.5).sunset > climate(12).sunset);
   assert.ok(climate(12, 1).outside - climate(12, 3).outside >= 20);
+  assert.equal(climate(12).lamp,false);
+  assert.equal(climate(23).lamp,true);
+  assert.ok(climate(23).sleepy > climate(20).sleepy);
+  assert.equal(climate(7).sleepy,0);
+  assert.deepEqual(habitat.roomTint(0,climate(23)),habitat.roomTint(0,climate(12)));
+  const lampColor=env=>{
+    const colors=[];
+    habitat.lampMeshes(fresh(),env,{box:(...args)=>colors.push(args.at(-1)),quad:(...args)=>colors.push(args.at(-1))},-8,8,-5.55,3.48,'#d5bba9');
+    return colors;
+  };
+  assert.ok(lampColor(climate(23)).length>lampColor(climate(12)).length);
+  assert.notEqual(lampColor(climate(23)).at(-1),lampColor(climate(12)).at(-1));
 });
 
 test('heater raises room temperature gradually, fan only changes local temperature', () => {
   const state = fresh();
   const winter = {season: 3, time: 17, weather: 1};
   const cold = habitat.advance(state, epoch + 20 * hour, winter);
-  state.furniture.heater = {installed: true, on: true};
+  state.furniture.heater = [-4.6,12];
   const warming = habitat.advance(state, epoch + 20.1 * hour, winter);
   const warm = habitat.advance(state, epoch + 25 * hour, winter);
   assert.ok(cold.room < warming.room && warming.room < warm.room);
-  state.furniture.heater.on = false;
-  state.furniture.fan = {installed: true, on: true};
+  state.furniture.heater = null;
+  state.furniture.fan = [0,3];
   const cooler = habitat.advance(state, epoch + 30 * hour, winter);
   assert.ok(cooler.room < warm.room);
-  const fan = habitat.devices.fan;
-  assert.equal(habitat.feel(state, cooler, fan.x, fan.z).temperature, cooler.room - 4);
-  assert.equal(habitat.feel(state, cooler, fan.x, fan.z, {available: () => false}).temperature, cooler.room);
+  assert.equal(habitat.feel(state, cooler, 0,3).temperature, cooler.room);
+  assert.equal(habitat.feel(state, {room:30,sun:0}, 0,3).temperature, 26);
+  state.furniture.fan = [6,3];
+  assert.equal(habitat.feel(state, {room:30,sun:0}, 0,3).temperature, 30);
+  assert.equal(habitat.output('heater',30),0);
   assert.equal(habitat.advance(state, epoch, winter).room, cooler.room);
   assert.ok(habitat.advance(state, epoch + 99999 * hour, winter).room >= 4);
 });
 
-test('mats, kotatsu, floor and sun combine with bounded local effects', () => {
+test('mats require contact and household temperature caps overlapping effects', () => {
   const state = fresh();
-  const env = {room: 20, sun: 1};
-  const cat = {rug: [0,0], sun: [0,0], inside: true};
-  state.mat = 'warm';
-  state.furniture.kotatsu = {installed: true, on: true};
+  const env = {room: 16, sun: 1};
+  const cat = {sun: [0,0]};
+  state.furniture.warm = [0,0];
+  state.furniture.heater = [0,0];
   state.interior.floor = 6;
-  assert.equal(habitat.feel(state, env, 0, 0, cat).temperature, 30);
-  state.mat = 'cool';
-  state.furniture.kotatsu.on = false;
+  assert.equal(habitat.feel(state, env, 0, 0, cat).temperature, 26);
+  state.furniture.warm = null;
+  state.furniture.heater = null;
+  state.furniture.cool = [0,0];
   state.interior.floor = 4;
-  assert.equal(habitat.feel(state, env, 0, 0, {rug: [0,0]}).temperature, 13.5);
-  assert.ok(habitat.feel(fresh(), env, 0, 0).comfort > habitat.feel(state, env, 0, 0, {rug:[0,0]}).comfort);
+  assert.equal(habitat.feel(state, env, 0, 0).temperature, 14.5);
+  assert.equal(habitat.feel(state, {room:30,sun:0}, 0,0).temperature, 23.5);
+  assert.equal(habitat.feel(state, {room:30,sun:0}, 0,1).temperature, 28.5);
 });
