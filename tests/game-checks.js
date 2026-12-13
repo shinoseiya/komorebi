@@ -19,7 +19,7 @@
     try {
       const audio = toggleCatAudio();
       check(window.__breedBoot63.ready && !window.__breedBoot63.failed, $('breedBoot63').textContent);
-      check(!$('careWelcome').hidden && !localStorage.getItem(SAVE_KEY), '初回画面は猫を迎える前だけ表示');
+      check(!$('careWelcome').hidden && !progressStorage().getItem(SAVE_KEY), '初回画面は猫を迎える前だけ表示');
       check($('k68cats').querySelectorAll('[data-id]').length === 1, '初期1頭');
       draw(true);
       check(canvas.width > 0 && canvas.height > 0, '描画サイズ');
@@ -37,13 +37,22 @@
       const dialog = $('habitatDialog');
       check(dialog.querySelector('img').src.startsWith('data:image/jpeg'), '初期外見のモデルプレビュー');
       dialog.close();
-      check(!localStorage.getItem(SAVE_KEY) && !$('careWelcome').hidden,'初回作成キャンセルで未保存');
+      check(!progressStorage().getItem(SAVE_KEY) && !$('careWelcome').hidden,'初回作成キャンセルで未保存');
       $('careWelcomeStart').click();
       dialog.querySelector('input').value = 'こはる';
       dialog.querySelectorAll('select')[3].selectedIndex = 3;
       dialog.querySelector('form').requestSubmit();
       check(catMainId()===oldMainId && lifetime.name==='こはる' && lifetime.traits.body>1, '外見の初期設定');
-      check($('careWelcome').hidden && localStorage.getItem(SAVE_KEY),'迎え入れ後に初回画面を終了して保存');
+      check($('careWelcome').hidden && progressStorage().getItem(SAVE_KEY),'迎え入れ後に初回画面を終了して保存');
+      if(trialRoom){
+        check(!localStorage.getItem(SAVE_KEY)&&sessionStorage.getItem(SAVE_KEY),'試験はセッション領域のみに書き込む');
+        saveLoad();
+        check($('careWelcome').hidden&&lifetime.name==='こはる','試験データを再読込しても初回画面を表示しない');
+        const beforeKitten=saveSnapshot();
+        check(trialRoomKitten()&&companions.some(a=>a.ageMonths===0&&a.name==='試験用の子猫'),'待たずに親猫と子猫を表示する');
+        saveApply(beforeKitten);
+        log('試験保存の分離・初回の再読み込み・子猫を迎える');
+      }
       const profile = saveSnapshot();
       check(renameResident(oldMainId,'小春') && catMainId()===oldMainId &&
         equals(lifetime.genome,profile.lifetime.genome), '改名後のIDと遺伝情報');
@@ -64,6 +73,13 @@
       dialog.querySelector('form').requestSubmit();
       check(habitatState.interior.floor===3 && equals(layoutRead(),setup), '内装セット適用と家具の位置');
       const playSetup=saveSnapshot();
+      beginLife('watch','家具の収納を試験');
+      const hideout=shelterType;
+      if(hideout!=='none'){
+        check(collectionStore('shelter')&&!shelterObstacle().length&&collectionOwned.has(hideout),'隠れ家の収納、衝突の解除、所有の維持');
+        const stored=saveSnapshot();saveApply(stored);
+        check(shelterType==='none'&&collectionEquip(hideout),'再読込後に隠れ家を再設置');
+      }
       const playPointerEvent=(type,x,y)=>{const rect=canvas.getBoundingClientRect();
         canvas.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,pointerId:87,
           clientX:rect.left+x*rect.width/canvas.clientWidth,clientY:rect.top+y*rect.height/canvas.clientHeight}));
@@ -111,8 +127,7 @@
       $('shelterType').value='none';
       Object.assign(needs,{energy:90,water:88,sat:85});
       health=100;
-      check(towerLabCanInstall(),'試作タワーの床を確保');
-      roomOptions.tower=true;
+      check(collectionBuy('catTower')&&collectionEquip('catTower'),'持ち物からタワーを設置 '+$('collectionNotice').textContent);
       roomKey='';
       draw(true);
       [posX,posZ]=towerLabPoint(0);
@@ -126,10 +141,20 @@
         top=towerLab.level===2&&lifeAction==='towerWatch';
       }
       check(middle&&top&&Math.abs(towerY-1.66)<1e-7,'床から中段・最上段へ移動し接地');
+      check(!collectionStore('tower'),'猫が乗っている間はタワーを収納できない');
+      check(towerLabWalk(),'台上の短距離歩行');
+      for(let i=0;i<40;i++)simStep79(.05);
       towerLabDescend();
       for(let i=0;i<220&&towerBusy();i++)simStep79(.05);
       check(!towerBusy()&&towerLab.level===0&&pointClear([posX,posZ]),
         '最上段から中段を経由して床に戻る '+JSON.stringify({lifeAction,level:towerLab.level,posX,posZ,clear:pointClear([posX,posZ]),towerY}));
+      check(collectionStore('tower')&&collectionOwned.has('catTower'),'降りてからタワーを収納');
+      saveApply(playSetup);
+      [posX,posZ]=[0,4];
+      beginLife('relaxSide','横寝の試験');
+      for(let i=0;i<75;i++)simStep79(.05);
+      const sidePose=window.__test.relaxCheck();
+      check(sidePose.finite&&Math.abs(sidePose.roll)>1.2&&sidePose.curl<.1&&sidePose.floor>=-.04,'横寝は丸寝と独立し床面に接地');
       saveApply(playSetup);
       log('直接遊び・けりぐるみ・低い台・トンネルの両端・試作タワーの段階跳躍');
       const oldSave = saveSnapshot();
@@ -307,7 +332,7 @@
         $('saveImport').dispatchEvent(new Event('change'));
         await aside();
       } finally { window.confirm = confirmOriginal; }
-      const restored = JSON.parse(localStorage.getItem(SAVE_KEY));
+      const restored = JSON.parse(progressStorage().getItem(SAVE_KEY));
       check(breeding.pending?.childId === pendingId && restored.breeding.pending.childId === pendingId &&
         equals(restored.companions[0].genome, backup.companions[0].genome) &&
         restored.habitat.epoch === backup.habitat.epoch &&
@@ -380,9 +405,9 @@
       check(absent.hours >= 1.9 && absent.data.companions.length === 2, '非起動処理');
       const original = Storage.prototype.setItem;
       Storage.prototype.setItem = () => { throw new DOMException('Test quota', 'QuotaExceededError'); };
-      const previous = localStorage.getItem(SAVE_KEY);
+      const previous = progressStorage().getItem(SAVE_KEY);
       try {
-        check(!saveWrite() && localStorage.getItem(SAVE_KEY) === previous, '容量不足時の保存保護');
+        check(!saveWrite() && progressStorage().getItem(SAVE_KEY) === previous, '容量不足時の保存保護');
       } finally { Storage.prototype.setItem = original; }
       log('子猫誕生・3頭描画・お留守番モデル・容量不足時の保存保護');
 

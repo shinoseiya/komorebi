@@ -21,6 +21,7 @@ test('Ver.79 model, poses, recordings, save structure, aging and breeding are pr
     const originalParts = scripts[1].match(pattern)[0].replace('habitat:structuredClone(habitatState),','')
       .replace('const expression=lifeActive?playFaceAmount(catDrawId||catMainId()):0;','')
       .replace(',expression*.83,lifeActive?playAlert(catDrawId||catMainId()):0','')
+      .replace(/^   if\(relaxCurl<\.06[^\n]*\n/m,'')
       .replace('+.036*expression','').replace('+.11*expression','')
       .replace("if(toyType==='kickDoll')beat*=playKickPulse(lifeElapsed);",'')
       .replace('-(towerAir>0?.18*towerLab.flight.extend:0)','')
