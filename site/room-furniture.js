@@ -83,7 +83,7 @@ function furnitureEnter(item){
     const fixture=kind==='tower'?tower:tunnel;
     const old=[fixture.x,fixture.z];
     if(kind!=='tower')obstacles.push(...tunnelObstacle());
-    else if(roomOptions.tower)obstacles.push([...old,2.98+.38*catScale]);
+    else if(roomOptions.tower)obstacles.push(...TowerLab.blockers(...old,.38*catScale));
     const key=kind==='shelter'?'tunnel':kind,was=roomOptions[key],angle=tunnel.angle;
     apply=()=>{[fixture.x,fixture.z]=p;roomOptions[key]=true;if(kind==='shelter')tunnel.angle=0;};
     restore=()=>{[fixture.x,fixture.z]=old;roomOptions[key]=was;tunnel.angle=angle;};
@@ -188,8 +188,10 @@ function furnitureInstall(items){
     const [x,z]=item.p;
     if(item.kind==='tunnel'){
       for(const u of [-1.18,0,1.18])furnitureBlocks.push([x+Math.cos(tunnel.angle)*u,z-Math.sin(tunnel.angle)*u,tunnelRadius+.32,item]);
+    }else if(item.kind==='tower'){
+      for(const obstacle of TowerLab.blockers(x,z,.38))furnitureBlocks.push([...obstacle,item]);
     }else{
-      const r=item.kind==='tower'?2.98:item.kind==='litter'?litter.obstacle:Math.hypot(rx,rz)+.38;
+      const r=item.kind==='litter'?litter.obstacle:Math.hypot(rx,rz)+.38;
       furnitureBlocks.push([x,z,r,item]);
     }
   }
@@ -221,6 +223,7 @@ function furnitureRegion(item,p){
 }
 function furnitureExtent(kind){
   const {rx,rz}=furnitureDef(kind);
+  if(kind==='tower')return TowerLab.extent(rx,rz);
   if(kind!=='tunnel')return [rx,rz];
   return [Math.abs(Math.cos(tunnel.angle))*rx+Math.abs(Math.sin(tunnel.angle))*rz,
     Math.abs(Math.sin(tunnel.angle))*rx+Math.abs(Math.cos(tunnel.angle))*rz];
@@ -357,8 +360,8 @@ function furnitureEditorMap(){
     if(item.stored)continue;
     const def=furnitureDef(item.kind),[x,z]=item.p;
     const g=mapEl('g',{'data-key':item.id,style:'cursor:grab'});
-    const [rx,rz]=furnitureExtent(item.kind);
-    mapEl('rect',{x:x-rx,y:z-rz,width:rx*2,height:rz*2,rx:.10,fill:def.c,
+    const [rx,rz]=item.kind==='tower'?[def.rx,def.rz]:furnitureExtent(item.kind);
+    mapEl('rect',{...(item.kind==='tower'?{transform:'rotate('+(-TowerLab.rotation*180/Math.PI)+' '+x+' '+z+')'}:{}),x:x-rx,y:z-rz,width:rx*2,height:rz*2,rx:.10,fill:def.c,
       stroke:layoutSelected===item.id?'#416354':'#fffaeb','stroke-width':.075},g);
     mapEl('text',{x,y:z+.10,'font-size':.28,'text-anchor':'middle',fill:'#263d30','pointer-events':'none'},g).textContent=def.n;
   }

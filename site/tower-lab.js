@@ -1,6 +1,11 @@
 /* Opt-in prototype. Routes are defined in the tower's own coordinates. */
 const TowerLab=(()=>{
-  const decks=[[-3.52,0,-.68],[-1.35,.82,-.68],[2.12,1.66,.80]];
+  const decks=[[-3.72,0],[-1.35,.82],[2.12,1.66]];
+  const rotation=25*Math.PI/180, angle=Math.PI/2+rotation;
+  const c=Math.cos(angle),s=Math.sin(angle);
+  const point=(x,z,u,v)=>[x+c*u+s*v,z-s*u+c*v];
+  const extent=(rx,rz)=>[Math.abs(s)*rx+Math.abs(c)*rz,Math.abs(c)*rx+Math.abs(s)*rz];
+  const blockers=(x,z,margin)=>[-1.28,.45,2.18].map(u=>[...point(x,z,u,0),1.84+margin]);
   const mix=(a,b,t)=>a+(b-a)*t;
   const limit=t=>Math.max(0,Math.min(1,t));
   const ease=t=>{const u=limit(t);return u*u*(3-2*u);};
@@ -16,15 +21,14 @@ const TowerLab=(()=>{
     output.hind=Math.sin(Math.PI*limit(u/.39))*(up?1:.54);
     return output;
   }
-  return {decks,sample};
+  return {decks,rotation,angle,point,extent,blockers,sample};
 })();
-const towerLab={angle:Math.PI/2,level:0,from:0,to:0,ascending:true,speed:1,step:false,
+const towerLab={level:0,from:0,to:0,ascending:true,speed:1,step:false,
   flight:{pitch:0,extend:0,front:0,hind:0}};
 function towerLabPoint(level){
-  const [x,,z]=TowerLab.decks[level];
-  return [tower.x+Math.cos(towerLab.angle)*x+Math.sin(towerLab.angle)*z,tower.z-Math.sin(towerLab.angle)*x+Math.cos(towerLab.angle)*z];
+  return TowerLab.point(tower.x,tower.z,TowerLab.decks[level][0],0);
 }
-function towerLabHeading(up){return (up?Math.PI/2:-Math.PI/2)+towerLab.angle;}
+function towerLabHeading(up){return (up?Math.PI/2:-Math.PI/2)+TowerLab.angle;}
 function towerLabClear(){
   const floor=towerLabPoint(0);
   return towerFloorClear(floor);
@@ -73,7 +77,7 @@ function towerLabUpdate(dt){
     }else if(towerLab.ascending&&towerLab.level===1&&!towerPending&&!towerRemove){
       setPose('down');towerSet('towerPrep','最上段を見上げる',.62);
     }else if(towerLab.ascending&&towerLab.level===2){
-      yaw=targetYaw=Math.PI/2;
+      yaw=targetYaw=TowerLab.angle;
       setPose('sit');towerSet('towerWatch','最上段で周囲を見渡す',14);startGesture('watch');
     }else{
       towerLab.ascending=false;setPose('stand');towerSet('towerDownPrep','下の着地点を見る',.68);
@@ -110,10 +114,12 @@ function towerLabUpdate(dt){
 }
 function towerLabWalk(){
   if(towerLab.level!==2||!['towerWatch','towerNap'].includes(lifeAction))return false;
-  const [x,z]=towerLabPoint(2),dx=.38,dz=0;
-  const end=(posX-x)*dx+(posZ-z)*dz>0?-1:1;
-  towerFrom=[posX,posZ];towerTo=[x+end*dx,z+end*dz];
-  yaw=targetYaw=end*Math.PI/2;setPose('stand');
+  const u=TowerLab.decks[2][0];
+  const [x,z]=towerLabPoint(2);
+  const [a,b]=TowerLab.point(tower.x,tower.z,u,.38);
+  const end=(posX-x)*(a-x)+(posZ-z)*(b-z)>0?-1:1;
+  towerFrom=[posX,posZ];towerTo=TowerLab.point(tower.x,tower.z,u,end*.38);
+  yaw=targetYaw=TowerLab.angle+(end<0?Math.PI:0);setPose('stand');
   towerSet('towerWalk','足場の中を歩く',1.18);
   return true;
 }
@@ -135,8 +141,7 @@ function towerLabRequestPrimary(nap=false){
   return lifeAction==='move'&&lifeNext==='towerPrep';
 }
 function towerLabMesh(quad,cx=tower.x,cz=tower.z){
-  const c=Math.cos(towerLab.angle),s=Math.sin(towerLab.angle);
-  const at=(x,y,z)=>[cx+x*c+z*s,y,cz-x*s+z*c];
+  const at=(x,y,z)=>{const [u,v]=TowerLab.point(cx,cz,x,z);return [u,y,v];};
   function plank(x,z,h,w,d,thickness,top,side){
     const corners=(y)=>[at(x-w,y,z-d),at(x+w,y,z-d),at(x+w,y,z+d),at(x-w,y,z+d)];
     const a=corners(h),b=corners(h-thickness);
@@ -150,11 +155,11 @@ function towerLabMesh(quad,cx=tower.x,cz=tower.z){
       for(let j=0;j<8;j++)quad(ring(a,h*j/8),ring(a,h*(j+1)/8),ring(b,h*(j+1)/8),ring(b,h*j/8),j%2?'#bca581':'#a98e6c');
     }
   }
-  plank(.45,.27,.12,2.72,2.10,.12,'#b49776','#92745d');
-  post(-.75,-.68,.69);post(2.85,-.08,1.51);post(2.85,1.68,1.51);
-  plank(TowerLab.decks[1][0],TowerLab.decks[1][2],.82,.68,.85,.13,'#aec0a0','#819477');
-  plank(TowerLab.decks[2][0],TowerLab.decks[2][2],1.66,1.03,1.54,.15,'#c6d4b8','#91a484');
-  plank(3.1,.80,1.75,.05,1.54,.10,'#abbd9a','#91a484');
+  plank(.45,0,.12,2.72,1.55,.12,'#b49776','#92745d');
+  post(-.75,.59,.69);post(2.85,-.88,1.51);post(2.85,.88,1.51);
+  plank(TowerLab.decks[1][0],0,.82,.68,.85,.13,'#aec0a0','#819477');
+  plank(TowerLab.decks[2][0],0,1.66,1.03,1.54,.15,'#c6d4b8','#91a484');
+  plank(3.1,0,1.75,.05,1.54,.10,'#abbd9a','#91a484');
 }
 function towerLabDialog(){
   const panel=habitatEditor('キャットタワー試作');
