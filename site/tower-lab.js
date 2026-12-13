@@ -148,15 +148,21 @@ function towerLabMesh(quad,cx=tower.x,cz=tower.z){
     quad(a[0],a[3],a[2],a[1],top);
     for(let i=0;i<4;i++){const j=(i+1)%4;quad(b[i],a[i],a[j],b[j],side);}
   }
-  function post(x,z,h){
+  function post(x,z,h,bands=8){
     for(let i=0;i<10;i++){
       const a=i*Math.PI/5,b=(i+1)*Math.PI/5;
       const ring=(t,y)=>at(x+.17*Math.cos(t),y,z+.17*Math.sin(t));
-      for(let j=0;j<8;j++)quad(ring(a,h*j/8),ring(a,h*(j+1)/8),ring(b,h*(j+1)/8),ring(b,h*j/8),j%2?'#bca581':'#a98e6c');
+      for(let j=0;j<bands;j++){
+        const bottom=.12+(h-.12)*j/bands,top=.12+(h-.12)*(j+1)/bands;
+        quad(ring(a,bottom),ring(a,top),ring(b,top),ring(b,bottom),j%2?'#bca581':'#a98e6c');
+      }
     }
   }
   plank(.45,0,.12,2.72,1.55,.12,'#b49776','#92745d');
-  post(-.75,.59,.69);post(2.85,-.88,1.51);post(2.85,.88,1.51);
+  const lowerDeck=TowerLab.decks[1][0];
+  post(lowerDeck-.39,-.56,.69,4);
+  post(lowerDeck-.39,.56,.69,4);
+  post(2.85,-.88,1.51);post(2.85,.88,1.51);
   plank(TowerLab.decks[1][0],0,.82,.68,.85,.13,'#aec0a0','#819477');
   plank(TowerLab.decks[2][0],0,1.66,1.03,1.54,.15,'#c6d4b8','#91a484');
   plank(3.1,0,1.75,.05,1.54,.10,'#abbd9a','#91a484');
