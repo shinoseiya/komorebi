@@ -59,7 +59,7 @@ function habitatBlockers(clearance=.43){
   return blocks;
 }
 function habitatFeel(x,z,age,state=habitatState){
-  return Habitat.feel(state,habitatNow,x,z,{age,sun:stations.sun,bed:roomOptions.bed?stations.rest:null});
+  return Habitat.feel(state,habitatNow,x,z,{age,sun:stations.sun,bed:roomOptions.bed?stations.rest:null,devices:furnitureByType});
 }
 function habitatNeed(n,x,z,age){
   const therm=habitatFeel(x,z,age);
@@ -73,11 +73,14 @@ function habitatRest(id,x,z,age,main,current=habitatFeel(x,z,age)){
   const cold=current.delta<0, f=habitatState.furniture;
   const candidates=[];
   for(const key of cold?['warm','heater']:['cool','fan','cooler']){
-    if(!f[key]||Habitat.output(key,habitatNow.room)<=0)continue;
-    if(Habitat.devices[key].mat)candidates.push(f[key]);
-    else{
-      const [u,v]=f[key];
-      candidates.push([u,v-1.7],[u,v+1.7],[u-1.7,v],[u+1.7,v]);
+    if(Habitat.output(key,habitatNow.room)<=0)continue;
+    for(const position of [f[key],...furnitureList(key).map(item=>item.p)]){
+      if(!position)continue;
+      if(Habitat.devices[key].mat)candidates.push(position);
+      else{
+        const [u,v]=position;
+        candidates.push([u,v-1.7],[u,v+1.7],[u-1.7,v],[u+1.7,v]);
+      }
     }
   }
   if(cold&&main&&roomOptions.bed&&(!sharedBedOwner()||sharedBedOwner()==='main'))candidates.push(stations.rest);
@@ -102,7 +105,11 @@ function habitatTint(){
 function habitatFurnitureMeshes({box,ell}){
   for(const [key,item] of Object.entries(Habitat.devices)){
     const position=habitatState.furniture[key];
-    if(!position)continue;
+    if(position)habitatDeviceMesh({box,ell},key,position);
+  }
+}
+function habitatDeviceMesh({box,ell},key,position){
+    const item=Habitat.devices[key];
     const [x,z]=position;
     if(key==='heater'){
       box(x-.64,0,z-.40,x+.64,.15,z+.40,'#615450');
@@ -145,7 +152,6 @@ function habitatFurnitureMeshes({box,ell}){
       box(x-rx+.09,.011,z-rz+.075,x+rx-.09,.022,z+rz-.075,item.c);
       for(const seam of [-.40,0,.40])box(x-rx+.13,.021,z+seam,x+rx-.13,.024,z+seam+.016,Habitat.lightBlend(item.c,'#fff3df',.27));
     }
-  }
 }
 function habitatControlAt(event){
   const p=habitatState.furniture.meter;

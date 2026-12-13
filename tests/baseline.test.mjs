@@ -13,7 +13,7 @@ test('Ver.79 model, poses, recordings, save structure, aging and breeding are pr
     [/^const data=.*$/m, '8f742d9e4ce9f417e33230497b7d3ce58f61f0ea835c1a6141fd048dc92a0fba'],
     [/^function deform\(\)[\s\S]*?^\}/m, 'e1e8e03d7a8e8a147577bfa3f01e79b1e3abc2d2094fff800e80863a9c3fd8fe'],
     [/^const bundledRecordings=.*$/m, '84b0a35a69118f19dd64fb5206d193da5c61480d9e2752415baefcc7b87e2223'],
-    [/^function saveSnapshot\(\).*$/m, 'f4db82374e0031042734de353770a3a2933d9243d8283da73ac38ba61ebd6ce2'],
+    [/^function saveSnapshotPrimary\(\).*$/m, 'f4db82374e0031042734de353770a3a2933d9243d8283da73ac38ba61ebd6ce2'],
     [/^function absenceModel\([\s\S]+?(?=^function absenceShow)/m, '9248346e6a6a0a7cff8e3fc7c1924992bf1fed67cde3be072b7ad88f6024e38d'],
     [/^function breedStart\(\).*$/m, 'acc4d7eaa5b64adb8e01812c2ee3b457f1643852771bdd414eec23cbda6ed0b8'],
   ];
@@ -29,6 +29,8 @@ test('Ver.79 model, poses, recordings, save structure, aging and breeding are pr
       .replace('const flight=towerLab.flight;if(l.front){fy-=.12*flight.front;z+=.17*flight.front;}else{fy+=.18*flight.hind;z-=.14*flight.hind;}','')
       .replace('expression*(.038+j*.016)*Math.sin(time*(4+expression*5)-j*.55)+','')
       .replace('care:careStateSnapshot(),','')
+      .replace('function saveSnapshotPrimary()','function saveSnapshot()')
+      .replace(',items:furnitureSave()','')
       .replace('let layout=layoutRead(false);','let layout=layoutRead();')
       .replace(',lifeActive?careGestureWeight(catDrawId||catMainId()):0','')
       .replace('Math.max(emotion?.happy||0,lifeActive?careHappyWeight(catDrawId||catMainId()):0)','(emotion?.happy||0)')

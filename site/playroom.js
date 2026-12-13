@@ -23,17 +23,32 @@ function tunnelOtherObstacles(){
   return blockers().filter(obstacle=>!own.includes(obstacle));
 }
 function tunnelReserved(){
-  return (tunnel.main&&(shelterBusy()||lifeNext==='shelterInspect'))||
-    companions.some(a=>a.next==='tunnelVisit'||a.action==='tunnelVisit');
+  return (tunnel.main&&(shelterBusy()||lifeNext==='shelterInspect')&&(furnitureMain?.kind==='tunnel'?furnitureMain:null)===(furnitureContext?.item??null))||
+    companions.some(a=>(a.next==='tunnelVisit'||a.action==='tunnelVisit')&&furnitureReservation(a.id)===(furnitureContext?.item??null));
 }
 function tunnelMouthClear(side){
   const end=tunnelPoint(side*tunnelStage);
   return pointClear(end)&&clearWith(end,tunnelPoint(0),tunnelOtherObstacles());
 }
 function companionTunnelRequest(cat){
+  const candidates=furnitureCandidates('tunnel',cat.id,cat.x,cat.z);
+  if(roomOptions.tunnel)candidates.push(null);
+  for(const item of candidates){
+    if(furnitureWith(item,()=>companionTunnelRoute(cat))){cat.furniture=item;return true;}
+  }
+  return false;
+}
+function companionFurnitureShelter(cat){
+  for(const item of furnitureCandidates('shelter',cat.id,cat.x,cat.z)){
+    if(furnitureWith(item,()=>companionTunnelRoute(cat))){cat.furniture=item;return true;}
+  }
+  return false;
+}
+function companionTunnelSides(){return furnitureContext?.item.kind==='shelter'?[1]:[-1,1];}
+function companionTunnelRoute(cat){
   if(!roomOptions.tunnel||tunnelReserved())return false;
   return multiWith(cat,()=>{
-    const entries=[-1,1].filter(tunnelMouthClear).map(side=>({p:tunnelPoint(side*tunnelStage),h:tunnelHeading(side)}));
+    const entries=companionTunnelSides().filter(tunnelMouthClear).map(side=>({p:tunnelPoint(side*tunnelStage),h:tunnelHeading(side)}));
     return entries.length>0&&multiRoute(cat,'tunnelVisit',entries);
   });
 }
@@ -43,7 +58,7 @@ function companionTunnelStep(cat,dt){
   if(visit.phase==='wait'){
     visit.hidden=true;
     if(cat.elapsed<visit.until)return;
-    const valid=multiWith(cat,()=>[-1,1].filter(tunnelMouthClear));
+    const valid=multiWith(cat,()=>companionTunnelSides().filter(tunnelMouthClear));
     if(!valid.length){visit.until=cat.elapsed+.4;return;}
     if(!valid.includes(visit.exit))visit.exit=valid[0];
     visit.phase='exit';cat.yaw=tunnelHeading(-visit.exit);
@@ -57,15 +72,15 @@ function companionTunnelStep(cat,dt){
   visit.hidden=Math.abs(visit.u)<.40;
   if(Math.abs(delta)-step>1e-6)return;
   if(visit.phase==='enter'){
-    visit.phase='wait';visit.until=cat.elapsed+.4+Math.random()*1.8;
+    visit.phase='wait';visit.until=cat.elapsed+(furnitureContext?.item.kind==='shelter'?8+Math.random()*8:.4+Math.random()*1.8);
     return;
   }
   cat.tunnelVisit=null;multiSet(cat,'watch',3);
 }
 function companionTunnelEnter(cat){
-  const side=distance([cat.x,cat.z],tunnelPoint(tunnelStage))<distance([cat.x,cat.z],tunnelPoint(-tunnelStage))?1:-1;
+  const side=furnitureContext?.item.kind==='shelter'||distance([cat.x,cat.z],tunnelPoint(tunnelStage))<distance([cat.x,cat.z],tunnelPoint(-tunnelStage))?1:-1;
   if(!multiWith(cat,()=>tunnelMouthClear(side))){multiSet(cat,'watch',3);return;}
-  cat.tunnelVisit={u:side*tunnelStage,exit:Math.random()<.25?side:-side,phase:'enter',hidden:false};
+  cat.tunnelVisit={u:side*tunnelStage,exit:furnitureContext?.item.kind==='shelter'||Math.random()<.25?side:-side,phase:'enter',hidden:false};
   multiSet(cat,'tunnelVisit',Infinity);cat.yaw=tunnelHeading(side);
 }
 const playMix=(a,b,t)=>a+(b-a)*t;
@@ -154,6 +169,16 @@ function playDollMesh(x,z,box,ell){
 }
 function tunnelHeading(side){return -side*Math.PI/2+tunnel.angle;}
 function tunnelRequest(){
+  if(shelterBusy()||towerBusy()||litterBusy())return false;
+  const candidates=furnitureCandidates('tunnel','main',posX,posZ);
+  if(roomOptions.tunnel)candidates.push(null);
+  candidates.sort((a,b)=>distance(a?.p||[tunnel.x,tunnel.z],[posX,posZ])-distance(b?.p||[tunnel.x,tunnel.z],[posX,posZ]));
+  for(const item of candidates){
+    if(furnitureWith(item,tunnelRequestPrimary)){furnitureMain=item;return true;}
+  }
+  return false;
+}
+function tunnelRequestPrimary(){
   if(!roomOptions.tunnel||tunnelReserved()||shelterBusy()||towerBusy()||litterBusy())return false;
   const options=[-1,1].filter(tunnelMouthClear).map(side=>({side,p:tunnelPoint(side*tunnelStage)}))
     .filter(v=>pointClear(v.p)).sort((a,b)=>distance(a.p,[posX,posZ])-distance(b.p,[posX,posZ]));
@@ -212,8 +237,9 @@ function tunnelUpdate(dt){
   shelterSet('shelterLook','トンネルの中で静かにしている',tunnel.waiting?3.2:.22);
   if(!tunnel.waiting)tunnelExit();
 }
-function playTunnelMesh(quad){
-  const at=(u,h,z)=>{const p=tunnelPoint(u,z);return [p[0],h,p[1]];};
+function playTunnelMesh(quad,x=tunnel.x,z=tunnel.z){
+  const c=Math.cos(tunnel.angle),s=Math.sin(tunnel.angle);
+  const at=(u,h,v)=>[x+c*u+s*v,h,z-s*u+c*v];
   const profile=Array.from({length:13},(_,i)=>i*Math.PI/12);
   const section=(u,i,inner)=>{
     const width=inner?tunnelInnerRadius:tunnelRadius;

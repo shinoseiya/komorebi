@@ -17,6 +17,10 @@ test('outer and inner upper lids differ during anger while sleep remains a separ
 
 test('tower segments start and finish at the two deck elevations and have separate takeoff and contact',async()=>{
   const tower=await load('tower-lab.js','TowerLab');
+  const [floor,lower,upper]=tower.decks;
+  const angle=Math.atan2(upper[2]-lower[2],upper[0]-lower[0])*180/Math.PI;
+  assert.ok(angle>=20&&angle<=30);
+  assert.ok(floor[0]<lower[0]&&lower[0]<upper[0]);
   for(const [from,to] of [[0,1],[1,2],[2,1],[1,0]]){
     const output={};
     assert.equal(tower.sample(from,to,0,output),output);

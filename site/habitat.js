@@ -131,7 +131,13 @@ const Habitat = (() => {
     const surface=thermalFloor[state.interior.floor]+near(x,z,cat.sun,2.8)*env.sun*3+near(x,z,cat.bed,1.7)*2;
     let local=0;
     for(const [key,item] of Object.entries(devices)){
-      if(item.local)local+=localEffect(key,env.room,x,z,state.furniture[key]);
+      if(!item.local)continue;
+      let strongest=localEffect(key,env.room,x,z,state.furniture[key]);
+      for(const fixture of cat.devices?.[key]||[]){
+        const effect=localEffect(key,env.room,x,z,fixture.p);
+        if(Math.abs(effect)>Math.abs(strongest))strongest=effect;
+      }
+      local+=strongest;
     }
     local=clamp(local,-10,13);
     const temperature=env.room+local+surface;

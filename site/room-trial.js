@@ -5,6 +5,7 @@ function furnitureWait(){
   $('layoutNotice').textContent=message;
 }
 function furnitureInUse(group){
+  if((group==='tower'||group==='tunnel')&&furnitureInUseNow())return true;
   if(group==='shelter')return !tunnel.main&&(shelterBusy()||lifeNext==='shelterInspect');
   if(group==='tunnel')return tunnelReserved();
   if(group==='tower')return towerBusy()||lifeNext==='towerPrep';
