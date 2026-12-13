@@ -156,7 +156,7 @@ function playCordDraw(e){
 function playFeatherRelease(cancelled){
   $('playLine').setAttribute('d','');
   if(cancelled||time-playLastLure<1.7||!playReady72(needs,health)||!auxAvailable('toy','main'))return;
-  playLastLure=time;
+  playLastLure=time;trustPlayStart();
   const interest=toyInterestFactor()*careChoice(catMainId(),personality,'toy')*habitatFeel(posX,posZ,ageMonths).activity;
   if(Math.random()<clamp(interest*.88,.12,.88))lifeIntent='play';
 }

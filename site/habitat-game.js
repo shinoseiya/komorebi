@@ -312,6 +312,7 @@ function habitatStandardPreview(button){
   habitatPreview(image,Number($(prefix+'Coat').value),makeTraits('preview',false,$(prefix+'Sex').value,$(prefix+'Pattern').value));
 }
 function habitatProfileDialog(first){
+  if(first){habitatCandidateDialog();return;}
   if(lifetime.departed)return;
   const panel=habitatEditor(first?'最初の猫を設定':'主猫の外見の移行設定');
   if(!first&&(breeding.pending||breeding.births.length||companions.length||lifetime.memorials.length)){
@@ -343,6 +344,7 @@ function habitatProfileDialog(first){
   panel.form.append(image);
   const traits=()=>{
     const value={...lifetime.traits,sex:Number(sex.value)?'male':'female',pattern:patterns[Number(pattern.value)]};
+    delete value.appearance;
     for(const [key,element] of Object.entries(shapes)){
       const index=Number(element.value);
       if(index)value[key]=[traitRanges[key][0],1,traitRanges[key][1]][index-1];
@@ -477,4 +479,142 @@ function installHabitatUI(){
     habitatNeed(needs,posX,posZ,ageMonths);
     for(const a of companions)habitatNeed(a.needs,a.x,a.z,a.ageMonths);
   },5000);
+}
+function habitatCandidateDialog(){
+  const panel=habitatEditor('最初の猫を迎える');
+  const styles=Object.keys(CatAppearance.presets);
+  const color=habitatSelect(panel.form,'毛色・模様',['指定しない',...CatAppearance.coats]);
+  const style=habitatSelect(panel.form,'猫種風の外見',['指定しない',...styles]);
+  const furNames=['短毛','中毛','長毛'];
+  const fur=habitatSelect(panel.form,'毛の長さ',['指定しない',...furNames]);
+  const build=habitatSelect(panel.form,'体格',['指定しない','ほっそり','標準','がっしり']);
+  const regenerate=document.createElement('button');
+  regenerate.type='button';
+  regenerate.textContent='別の候補を見る';
+  const select=habitatSelect(panel.form,'候補',['1','2','3']);
+  const image=document.createElement('img');
+  image.alt='選択した猫のプレビュー';
+  const detail=document.createElement('details');
+  const summary=document.createElement('summary');
+  summary.textContent='外見の詳細設定';
+  detail.append(summary);
+  const settings={
+    color:['毛色・模様',CatAppearance.coats],fur:['毛の長さ',furNames],
+    fold:['耳の形',['立ち耳','折れ耳']],spread:['耳の開き',['狭め','標準','広め']],
+    tailShape:['尻尾の形',['通常','短尾','丸い短尾']],tailBulk:['尻尾の太さ',['細め','標準','太め']],
+    muzzle:['鼻口部',['短め','標準','長め']],mark:['模様の濃さ',5],white:['白毛の割合',5],width:['模様の幅',5],
+    tone:['色の濃淡',5],face:['顔の丸さ',5],ear:['耳の大きさ',5],size:['骨格の大きさ',5],body:['胴の幅',5],tail:['尻尾の長さ',5]
+  };
+  const controls={};
+  for(const [key,[label,values]] of Object.entries(settings)){
+    controls[key]=habitatSelect(detail,label,typeof values==='number'?Array.from({length:values},(_,i)=>String(i+1)):values);
+  }
+  panel.form.append(regenerate,select.parentElement,image,detail);
+  const name=habitatField(panel.form,'名前',document.createElement('input'));
+  name.value=lifetime.name;
+  name.required=true;
+  name.maxLength=20;
+  let candidates=[];
+  const chosen=()=>candidates[Number(select.value)];
+  const preview=()=>habitatPreview(image,0,chosen());
+  function show(){
+    const t=chosen();
+    for(const [key,control] of Object.entries(controls)){
+      const range=traitRanges[key];
+      control.value=String(range?Math.round(4*(t[key]-range[0])/(range[1]-range[0])):t.appearance[key]);
+    }
+    preview();
+  }
+  for(const [key,control] of Object.entries(controls))control.onchange=()=>{
+    const t=chosen(),v=Number(control.value),range=traitRanges[key];
+    if(range)t[key]=geneRound(range[0]+(range[1]-range[0])*v/4);
+    else t.appearance[key]=v;
+    appearanceSurfaces.delete(t);
+    preview();
+  };
+  function generate(){
+    const filters={};
+    if(Number(color.value))filters.color=Number(color.value)-1;
+    if(Number(fur.value))filters.fur=Number(fur.value)-1;
+    if(Number(build.value))filters.body=[.89,1,1.11][Number(build.value)-1];
+    candidates=Array.from({length:3},()=>{
+      const id=crypto.randomUUID();
+      return CatAppearance.candidate(makeTraits(id,false),styles[Number(style.value)-1],filters,Math.random);
+    });
+    for(let i=0;i<3;i++)select.options[i].textContent=(i+1)+'・'+CatAppearance.coats[candidates[i].appearance.color];
+    select.value='0';
+    show();
+  }
+  regenerate.onclick=color.onchange=fur.onchange=style.onchange=build.onchange=generate;
+  select.onchange=show;
+  panel.apply.textContent='この猫を迎える';
+  panel.open(()=>{
+    if(!name.value.trim())return '猫の名前を入力してください。';
+    const previous={name:lifetime.name,traits:lifetime.traits,genome:lifetime.genome,coat,personality};
+    const t=chosen();
+    lifetime.name=name.value.trim();
+    activeTraits=lifetime.traits=checkedTraits({...t,appearance:CatAppearance.normalize(t.appearance,false)},catMainId());
+    coat=0;
+    personality=geneDiscrete.personality[Math.floor(Math.random()*geneDiscrete.personality.length)];
+    lifetime.genome=geneFounder(catMainId(),activeTraits,coat,personality);
+    $('coat').value=String(coat);
+    $('personality').value=personality;
+    habitatFirstRun=false;
+    catScale=calcScale();
+    syncApproaches();
+    recolor();
+    if(!saveWrite()){
+      habitatFirstRun=true;
+      ({coat,personality}=previous);
+      Object.assign(lifetime,{name:previous.name,traits:previous.traits,genome:previous.genome});
+      activeTraits=lifetime.traits;
+      $('coat').value=String(coat);
+      $('personality').value=personality;
+      catScale=calcScale();
+      syncApproaches();
+      recolor();
+      return '猫の情報を保存できませんでした。';
+    }
+    careOnboarding();
+    $('habitatFirst').hidden=true;
+    lifetimeUIKey='';
+    lifetimeRefresh();
+    draw();
+  });
+  generate();
+}
+function appearanceTrial(r){
+  if(!trialRoom||!r)return;
+  const panel=habitatEditor('外見と遺伝の試験');
+  const style=habitatSelect(panel.form,'猫種風の外見',Object.keys(CatAppearance.presets));
+  const color=habitatSelect(panel.form,'毛色・模様',CatAppearance.coats);
+  const fur=habitatSelect(panel.form,'毛の長さ',['短毛','中毛','長毛']);
+  const rare=habitatSelect(panel.form,'繁殖限定の外見',['通常',...CatAppearance.rare]);
+  const image=document.createElement('img');
+  image.alt='試験中の猫の外見';
+  panel.form.append(image);
+  let traits;
+  const show=()=>{
+    traits=CatAppearance.candidate(r.main?lifetime.traits:r.a.traits,Object.keys(CatAppearance.presets)[Number(style.value)],
+      {color:Number(color.value),fur:Number(fur.value)},Math.random);
+    traits.appearance.rare=Number(rare.value);
+    habitatPreview(image,0,traits);
+  };
+  style.onchange=color.onchange=fur.onchange=rare.onchange=show;
+  panel.open(()=>{
+    if(breeding.pending)return '出産を待ってから外見を変更してください。';
+    const genome=geneFounder(r.id,traits,0,r.personality);
+    if(r.main){
+      coat=0;
+      $('coat').value='0';
+      activeTraits=lifetime.traits=traits;
+      lifetime.genome=genome;
+      catScale=calcScale();
+      syncApproaches();
+      recolor();
+    }else Object.assign(r.a,{coat:0,traits,genome});
+    saveWrite();
+    draw();
+  });
+  show();
 }

@@ -40,9 +40,15 @@
       check(!progressStorage().getItem(SAVE_KEY) && !$('careWelcome').hidden,'初回作成キャンセルで未保存');
       $('careWelcomeStart').click();
       dialog.querySelector('input').value = 'こはる';
-      dialog.querySelectorAll('select')[3].selectedIndex = 3;
+      const options=dialog.querySelectorAll('select');
+      options[2].selectedIndex=3;
+      options[3].selectedIndex=3;
+      options[3].dispatchEvent(new Event('change'));
+      check(options[4].options.length===3,'初回の猫候補は3匹');
+      options[4].selectedIndex=2;
+      options[4].dispatchEvent(new Event('change'));
       dialog.querySelector('form').requestSubmit();
-      check(catMainId()===oldMainId && lifetime.name==='こはる' && lifetime.traits.body>1, '外見の初期設定');
+      check(catMainId()===oldMainId && lifetime.name==='こはる' && lifetime.traits.body>1 && lifetime.traits.appearance.fur===2 && lifetime.traits.appearance.rare===0, '外見の初期設定');
       check($('careWelcome').hidden && progressStorage().getItem(SAVE_KEY),'迎え入れ後に初回画面を終了して保存');
       if(trialRoom){
         check(!localStorage.getItem(SAVE_KEY)&&sessionStorage.getItem(SAVE_KEY),'試験はセッション領域のみに書き込む');
@@ -419,7 +425,7 @@
       careMove({pointerId:21},...adultPoint);
       check(!careStroke&&$('careBrush').hidden,'指が別の猫に移るとブラシを終了');
       careSelectTool('');
-      careReact(kitten.id,'brush',1,1);
+      careReact(kitten.id,'brush',1,1,.2);
       check(kitten.needs.trust>80&&adult.needs.trust===adultTrust&&needs.trust===mainTrust,'ブラシの効果は触れた子猫だけ');
       const tail=pointFor(kitten,'tail')??pointFor(adult,'tail');
       check(tail&&careHit(...tail).part==='tail','描画された尻尾の判定');

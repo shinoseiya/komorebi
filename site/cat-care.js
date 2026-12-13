@@ -30,7 +30,7 @@ const CatCare=(()=>{
     const like=traits.likes[kind]??.18;
     const patience=clamp(.30+.30*traits.tolerance+.19*trust/100+.15*fun/100+.16*like+
       .12*(traits.whim-.5)*(fun-50)/50-offHours-
-      .16*(1-temp)-(age<6?.04:0)-(context.hungry?.08:0));
+      .16*(1-temp)-(context.hungry?.08:0));
     const gentle=kind!=='tail'&&speed>=.08&&speed<=5.2&&seconds<9&&patience>=.43&&!busy;
     const pressure=kind==='tail'?1.15:busy?.62:gentle?.045+(1-patience)*.08:
       .55+(speed>5.2?.65:0)+(seconds>=9?.46:0)+(kind==='brush'?.15:0);

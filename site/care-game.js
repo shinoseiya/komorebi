@@ -6,6 +6,25 @@ let careTool='',careStroke=null,careLast=null,careSoundAt=0;
 let careSnack=null,careSnackAt=0;
 let careRoomProjection=null,careDebugVisible=false;
 
+const trustCare={strokeRate:.48, playRate:.38, snack:.35, meal:.28,
+  clean:.2, request:.85, presence:.025, playWindow:14};
+let trustPlayUntil=-1, trustPresence=0;
+function trustChange(n,amount){n.trust=clamp(n.trust+amount,0,100);}
+function trustForResidents(amount){
+  if(!lifetime.departed)trustChange(needs,amount(needs,lifeAction));
+  for(const cat of companions)trustChange(cat.needs,amount(cat.needs,cat.action));
+}
+function trustPlayStart(){trustPlayUntil=time+trustCare.playWindow;}
+function trustPlay(n,dt){
+  if(time<trustPlayUntil&&!document.hidden)trustChange(n,trustCare.playRate*dt);
+}
+function trustStay(dt){
+  if(document.hidden)return;
+  trustPresence+=Math.min(dt,.1);
+  if(trustPresence<60)return;
+  trustPresence-=60;
+  trustForResidents(n=>n.sat>=40&&n.water>=40?trustCare.presence:0);
+}
 function careProfile(id,p){
   const cached=careProfiles.get(id);
   if(cached?.p===p)return cached.traits;
@@ -139,7 +158,7 @@ function careEngaged(id){
 function careChoice(id,p,action){
   return CatCare.choice(careProfile(id,p),action,contactState73(id).load,toyType==='kickDoll'?toyType:toyKind());
 }
-function careReact(id,kind,speed=0,seconds=0){
+function careReact(id,kind,speed=0,seconds=0,credit=0){
   const row=careRow(id);
   if(!row)return false;
   const state=contactState73(id),traits=careProfile(id,row.personality);
@@ -156,7 +175,11 @@ function careReact(id,kind,speed=0,seconds=0){
   state.load=result.load;
   careLast={id,kind,stage:result.stage};
   if(result.pleasant&&time>=state.until){
-    row.needs.trust=clamp(row.needs.trust+.28,0,100);
+    trustChange(row.needs,trustCare.strokeRate*credit);
+    if(row.action==='attentionAsk'&&credit>0&&time>=(state.trustRequestAt??0)){
+      trustChange(row.needs,trustCare.request);
+      state.trustRequestAt=time+20;
+    }
     row.needs.fun=clamp(row.needs.fun+.58,0,100);
     attentionContact71(id);
     if(row.main){
@@ -204,11 +227,12 @@ function careMove(e,x,y){
   if(movement<1.4||movement<22&&now-stroke.last<130)return;
   const hit=careHit(x,y);
   if(hit?.id!==stroke.cat){careCancel();return;}
+  const credit=Math.min(.22,(now-stroke.last)/1000);
   const speed=movement/Math.max(1,screenScale())/Math.max(.012,(now-stroke.last)/1000);
   stroke.last=now;stroke.x=x;stroke.y=y;stroke.stroking=true;
   if(careTool==='brush'&&hit.part==='tail'){careHideBrush();return;}
   if(careTool==='brush')careShowBrush(x,y);
-  careReact(hit.id,careTool==='brush'?'brush':hit.part==='tail'?'tail':'pet',speed,(now-stroke.start)/1000);
+  careReact(hit.id,careTool==='brush'?'brush':hit.part==='tail'?'tail':'pet',speed,(now-stroke.start)/1000,credit);
 }
 function careShowBrush(x,y){
   const brush=$('careBrush');
@@ -254,7 +278,7 @@ function careSnackEat(id){
   const row=careRow(id);
   row.needs.sat=Math.min(100,row.needs.sat+2);
   row.needs.fun=Math.min(100,row.needs.fun+3);
-  row.needs.trust=Math.min(100,row.needs.trust+1);
+  trustChange(row.needs,trustCare.snack);
   careSnack=null;roomKey='';
   return true;
 }

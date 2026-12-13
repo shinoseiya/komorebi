@@ -115,6 +115,7 @@ function roomTrialDialog(){
   const choice=habitatSelect(panel.form,'猫',rows.map(r=>careRow(r.id)?.name??r.id));
   const commands=[
     ['子猫を迎える',trialRoomKitten],
+    ['選択した猫の外見を試す',()=>{appearanceTrial(careRow(rows[Number(choice.value)]?.id));return true;}],
     ['家具を解禁する',()=>{for(const item of collectionItems)collectionOwned.add(item.id);collectionRefresh();saveWrite();return true;}],
     ['伏せ',()=>trialMotion('down')],
     ['横寝',()=>trialMotion('relaxSide')],
