@@ -1,8 +1,73 @@
 /* Lightweight extensions of the existing face, toy, bed and shelter systems. */
 const playFacePreview={id:null,type:'normal',value:0};
 let playTool='',playLastLure=-100,playPointer=null;
-const tunnel={side:1,exit:1,hidden:false,waiting:false};
-const tunnelLength=1.48,tunnelRadius=.76;
+const tunnel={x:4.5,z:8,angle:-.59,main:false,side:1,exit:1,hidden:false,waiting:false};
+const tunnelLength=1.90,tunnelRadius=.87,tunnelInnerRadius=.78;
+const tunnelShoulder=1.10,tunnelInnerRise=1.10;
+const tunnelStage=tunnelLength+1.19;
+let tunnelCollisionX,tunnelCollisionZ,tunnelCollision=[];
+function tunnelPoint(u,v=0){
+  const c=Math.cos(tunnel.angle),s=Math.sin(tunnel.angle);
+  return [tunnel.x+c*u+s*v,tunnel.z-s*u+c*v];
+}
+function tunnelObstacle(){
+  if(!roomOptions.tunnel)return [];
+  if(tunnel.x!==tunnelCollisionX||tunnel.z!==tunnelCollisionZ){
+    tunnelCollisionX=tunnel.x;tunnelCollisionZ=tunnel.z;
+    tunnelCollision=[-1.18,0,1.18].map(u=>[...tunnelPoint(u),tunnelRadius+.32]);
+  }
+  return tunnelCollision;
+}
+function tunnelOtherObstacles(){
+  const own=tunnelObstacle();
+  return blockers().filter(obstacle=>!own.includes(obstacle));
+}
+function tunnelReserved(){
+  return (tunnel.main&&(shelterBusy()||lifeNext==='shelterInspect'))||
+    companions.some(a=>a.next==='tunnelVisit'||a.action==='tunnelVisit');
+}
+function tunnelMouthClear(side){
+  const end=tunnelPoint(side*tunnelStage);
+  return pointClear(end)&&clearWith(end,tunnelPoint(0),tunnelOtherObstacles());
+}
+function companionTunnelRequest(cat){
+  if(!roomOptions.tunnel||tunnelReserved())return false;
+  return multiWith(cat,()=>{
+    const entries=[-1,1].filter(tunnelMouthClear).map(side=>({p:tunnelPoint(side*tunnelStage),h:tunnelHeading(side)}));
+    return entries.length>0&&multiRoute(cat,'tunnelVisit',entries);
+  });
+}
+function companionTunnelStep(cat,dt){
+  const visit=cat.tunnelVisit;
+  if(!visit)return;
+  if(visit.phase==='wait'){
+    visit.hidden=true;
+    if(cat.elapsed<visit.until)return;
+    const valid=multiWith(cat,()=>[-1,1].filter(tunnelMouthClear));
+    if(!valid.length){visit.until=cat.elapsed+.4;return;}
+    if(!valid.includes(visit.exit))visit.exit=valid[0];
+    visit.phase='exit';cat.yaw=tunnelHeading(-visit.exit);
+  }
+  const target=visit.phase==='enter'?0:visit.exit*tunnelStage;
+  const delta=target-visit.u;
+  const step=Math.min(Math.abs(delta),dt*.82*multiScale(cat));
+  visit.u+=Math.sign(delta)*step;
+  [cat.x,cat.z]=tunnelPoint(visit.u);
+  cat.phase+=step/(.46*multiScale(cat))*Math.PI*2;cat.walk=1;
+  visit.hidden=Math.abs(visit.u)<.40;
+  if(Math.abs(delta)-step>1e-6)return;
+  if(visit.phase==='enter'){
+    visit.phase='wait';visit.until=cat.elapsed+.4+Math.random()*1.8;
+    return;
+  }
+  cat.tunnelVisit=null;multiSet(cat,'watch',3);
+}
+function companionTunnelEnter(cat){
+  const side=distance([cat.x,cat.z],tunnelPoint(tunnelStage))<distance([cat.x,cat.z],tunnelPoint(-tunnelStage))?1:-1;
+  if(!multiWith(cat,()=>tunnelMouthClear(side))){multiSet(cat,'watch',3);return;}
+  cat.tunnelVisit={u:side*tunnelStage,exit:Math.random()<.25?side:-side,phase:'enter',hidden:false};
+  multiSet(cat,'tunnelVisit',Infinity);cat.yaw=tunnelHeading(side);
+}
 const playMix=(a,b,t)=>a+(b-a)*t;
 
 function playFaceAmount(id){
@@ -87,29 +152,29 @@ function playDollMesh(x,z,box,ell){
   ell(x-dx,.065,z-dz,.06,.055,.064,'#9f6e67',10,4,toyAngle);
   box(x-.022,.127,z-.038,x+.022,.133,z+.038,'#f1d1ad');
 }
-function tunnelPoint(u){return shelterWorld([shelter.x+u,shelter.z]);}
-function tunnelHeading(side){return -side*Math.PI/2+shelterAngle();}
+function tunnelHeading(side){return -side*Math.PI/2+tunnel.angle;}
 function tunnelRequest(){
-  const options=[-1,1].map(side=>({side,p:tunnelPoint(side*(tunnelLength+1.19))}))
+  if(!roomOptions.tunnel||tunnelReserved()||shelterBusy()||towerBusy()||litterBusy())return false;
+  const options=[-1,1].filter(tunnelMouthClear).map(side=>({side,p:tunnelPoint(side*tunnelStage)}))
     .filter(v=>pointClear(v.p)).sort((a,b)=>distance(a.p,[posX,posZ])-distance(b.p,[posX,posZ]));
   for(const {side,p} of options){
-    tunnel.side=side;
+    tunnel.side=side;tunnel.main=true;
     goLife(p,'shelterInspect','トンネルの入口を調べる');
     if(lifeAction==='move'&&lifeNext==='shelterInspect')return true;
   }
-  return false;
+  tunnelReset();return false;
 }
-function tunnelReset(){tunnel.hidden=false;tunnel.waiting=false;}
+function tunnelReset(){tunnel.main=false;tunnel.hidden=false;tunnel.waiting=false;}
 function tunnelLeave(pending){
   if(pending)shelterPending=pending;
   if(lifeAction==='shelterInspect'){tunnelReset();shelterFinish();return;}
   if(lifeAction!=='shelterExit')shelterExitRequested=true;
 }
 function tunnelExit(){
-  const obstruction=blockers().filter(o=>o[0]!==shelter.x||o[1]!==shelter.z);
+  const obstruction=tunnelOtherObstacles();
   const safe=side=>{
-    const p=tunnelPoint(side*(tunnelLength+1.19));
-    return pointClear(p)&&clearWith([shelter.x,shelter.z],p,obstruction);
+    const p=tunnelPoint(side*tunnelStage);
+    return pointClear(p)&&clearWith(tunnelPoint(0),p,obstruction);
   };
   if(!safe(tunnel.exit)){if(safe(-tunnel.exit))tunnel.exit*=-1;else return false;}
   yaw=targetYaw=tunnelHeading(-tunnel.exit);
@@ -120,8 +185,8 @@ function tunnelExit(){
 function tunnelUpdate(dt){
   if(lifeAction==='shelterInspect'){
     if(lifeElapsed<lifeDuration)return;
-    const obstruction=blockers().filter(o=>o[0]!==shelter.x||o[1]!==shelter.z);
-    if(!clearWith([posX,posZ],[shelter.x,shelter.z],obstruction)){shelterFinish();return;}
+    const obstruction=tunnelOtherObstacles();
+    if(!clearWith([posX,posZ],tunnelPoint(0),obstruction)){shelterFinish();return;}
     yaw=targetYaw=tunnelHeading(tunnel.side);
     shelterInside=true;setPose('stand');shelterSet('shelterEnter','頭からトンネルに入る',10);return;
   }
@@ -131,14 +196,14 @@ function tunnelUpdate(dt){
   }
   const entering=lifeAction==='shelterEnter';
   if(!entering&&lifeAction!=='shelterExit')return;
-  const u=shelterLocal([posX,posZ])[0]-shelter.x;
-  const destination=entering?0:tunnel.exit*(tunnelLength+1.19);
+  const u=(posX-tunnel.x)*Math.cos(tunnel.angle)-(posZ-tunnel.z)*Math.sin(tunnel.angle);
+  const destination=entering?0:tunnel.exit*tunnelStage;
   const remaining=Math.abs(destination-u);
   const step=Math.min(remaining,dt*(entering?.78:.84)*Math.max(.7,catScale));
   const next=u+Math.sign(destination-u)*step;
   [posX,posZ]=tunnelPoint(next);
   travelMoved=step;travelSpeed=step/Math.max(.001,dt);mode='walk';
-  tunnel.hidden=Math.abs(next)<.28;
+  tunnel.hidden=Math.abs(next)<.40;
   if(remaining-step>.0001)return;
   if(!entering){tunnelReset();shelterFinish();return;}
   const decision=Math.random();
@@ -148,20 +213,27 @@ function tunnelUpdate(dt){
   if(!tunnel.waiting)tunnelExit();
 }
 function playTunnelMesh(quad){
-  const at=(u,h,z)=>{const p=shelterWorld([shelter.x+u,shelter.z+z]);return [p[0],h,p[1]];};
-  const tube=(u,a,r)=>at(u,.64+Math.sin(a)*r,Math.cos(a)*r);
-  const cuts=[-1.48,-1.34,-.98,-.90,-.48,-.40,.04,.12,.54,.62,1.03,1.11,1.34,1.48];
+  const at=(u,h,z)=>{const p=tunnelPoint(u,z);return [p[0],h,p[1]];};
+  const profile=Array.from({length:13},(_,i)=>i*Math.PI/12);
+  const section=(u,i,inner)=>{
+    const width=inner?tunnelInnerRadius:tunnelRadius;
+    if(i===0)return at(u,inner?.04:0,width);
+    if(i===14)return at(u,inner?.04:0,-width);
+    const a=profile[i-1],rise=tunnelInnerRise+(inner?0:.09);
+    return at(u,tunnelShoulder+Math.sin(a)*rise,Math.cos(a)*width);
+  };
+  const cuts=[-1,-.93,-.68,-.62,-.36,-.30,-.03,.03,.30,.36,.62,.68,.93,1].map(u=>u*tunnelLength);
   for(let i=0;i<cuts.length-1;i++){
     const a=cuts[i],b=cuts[i+1],ring=i===0||i===cuts.length-2||i%2===0;
     for(let j=0;j<14;j++){
-      const c=Math.PI*2*j/14,d=Math.PI*2*(j+1)/14;
-      quad(tube(a,c,tunnelRadius),tube(b,c,tunnelRadius),tube(b,d,tunnelRadius),tube(a,d,tunnelRadius),ring?'#becabb':'#7a9d90');
+      quad(section(a,j,false),section(b,j,false),section(b,j+1,false),section(a,j+1,false),ring?'#becabb':'#7a9d90');
       if(i===0||i===cuts.length-2){
         const u=i===0?a:b;
-        quad(tube(u,c,tunnelRadius),tube(u,d,tunnelRadius),tube(u,d,.66),tube(u,c,.66),'#45695f');
+        quad(section(u,j,false),section(u,j+1,false),section(u,j+1,true),section(u,j,true),'#45695f');
       }
     }
   }
+  quad(at(-tunnelLength,.04,-.42),at(-tunnelLength,.04,.42),at(tunnelLength,.04,.42),at(tunnelLength,.04,-.42),'#9fb3a5');
 }
 function playPlatformMesh(quad,x,z){
   const pt=(r,a,y)=>[x+Math.cos(a)*BED.rx*r,y,z+Math.sin(a)*BED.rz*r];
@@ -171,5 +243,30 @@ function playPlatformMesh(quad,x,z){
     quad([x,.332,z],inner,next,[x,.332,z],'#b2c6aa');
     quad(inner,pt(.94,a,.074),pt(.94,b,.074),next,'#aaba9f');
     quad(pt(.94,a,.074),pt(.94,a,0),pt(.94,b,0),pt(.94,b,.074),'#9f8168');
+  }
+}
+const scratchRamp={front:-.58,back:.60,width:.55,base:.085,slope:Math.tan(Math.PI/6)};
+function playScratchPaw(scale,stroke){
+  const x=scratchRamp.front+.28+stroke*.18;
+  const y=scratchRamp.base+(x-scratchRamp.front)*scratchRamp.slope;
+  return [y/scale,(scratchDistance(scale)+x)/scale];
+}
+function playScratchMesh(quad,x,z,id){
+  const {front,back,width,base,slope}=scratchRamp;
+  const top=id==='scratchSisal'?'#c7b48c':'#c8a478';
+  const side=id==='scratchWood'?'#986d4d':'#b78e62';
+  const surface=(u,v,lift=0)=>[x+u,base+(u-front)*slope+lift,z+v];
+  const floor=(u,v)=>[x+u,0,z+v];
+  const a=surface(front,-width),b=surface(back,-width);
+  const c=surface(back,width),d=surface(front,width);
+  quad(a,d,c,b,top);
+  quad(floor(front,-width),a,b,floor(back,-width),side);
+  quad(floor(front,width),floor(back,width),c,d,side);
+  quad(floor(back,-width),b,c,floor(back,width),side);
+  quad(floor(front,-width),floor(front,width),d,a,side);
+  for(let i=0;i<14;i++){
+    const u=front+.04+i*.077,v=u+.027;
+    quad(surface(u,-width+.04,.003),surface(u,width-.04,.003),
+      surface(v,width-.04,.003),surface(v,-width+.04,.003),'#a68157');
   }
 }

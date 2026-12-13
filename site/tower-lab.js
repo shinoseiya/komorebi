@@ -1,6 +1,6 @@
 /* Opt-in prototype. Routes are defined in the tower's own coordinates. */
 const TowerLab=(()=>{
-  const decks=[[-2.72,0],[-.77,.82],[.88,1.66]];
+  const decks=[[-3.52,0],[-1.35,.82],[2.12,1.66]];
   const mix=(a,b,t)=>a+(b-a)*t;
   const limit=t=>Math.max(0,Math.min(1,t));
   const ease=t=>{const u=limit(t);return u*u*(3-2*u);};
@@ -18,7 +18,7 @@ const TowerLab=(()=>{
   }
   return {decks,sample};
 })();
-const towerLab={angle:-.57,level:0,from:0,to:0,ascending:true,speed:1,step:false,
+const towerLab={angle:Math.PI/2,level:0,from:0,to:0,ascending:true,speed:1,step:false,
   flight:{pitch:0,extend:0,front:0,hind:0}};
 function towerLabPoint(level){
   const [x]=TowerLab.decks[level];
@@ -49,7 +49,10 @@ function towerLabUpdate(dt){
   const action=lifeAction,u=clamp(lifeElapsed/lifeDuration,0,1);
   towerAir=0;
   if(action==='towerPrep'&&u>=1){
-    if(!towerEligible()||!towerLabClear()){towerReset();lifeAction='idle';beginLife('watch','台から離れて様子を見る');return;}
+    if(towerLab.level===0&&(!towerEligible()||!towerLabClear())){towerReset();lifeAction='idle';beginLife('watch','台から離れて様子を見る');return;}
+    if(towerLab.level===1&&(towerPending||towerRemove||lifeIntent||needs.water<40||needs.sat<35)){
+      towerLabDescend();return;
+    }
     towerLabStart(towerLab.level+1);return;
   }
   if(action==='towerUp'||action==='towerDown'){
@@ -70,7 +73,8 @@ function towerLabUpdate(dt){
     }else if(towerLab.ascending&&towerLab.level===1&&!towerPending&&!towerRemove){
       setPose('down');towerSet('towerPrep','最上段を見上げる',.62);
     }else if(towerLab.ascending&&towerLab.level===2){
-      setPose('sit');towerSet('towerWatch','最上段で周囲を見渡す',5.8);startGesture('watch');
+      yaw=targetYaw=Math.PI/2;
+      setPose('sit');towerSet('towerWatch','最上段で周囲を見渡す',14);startGesture('watch');
     }else{
       towerLab.ascending=false;setPose('stand');towerSet('towerDownPrep','下の着地点を見る',.68);
     }
@@ -86,28 +90,30 @@ function towerLabUpdate(dt){
     posZ=playMix(towerFrom[1],towerTo[1],u);
     travelMoved=Math.hypot(posX-oldX,posZ-oldZ);
     mode='walk';travelSpeed=travelMoved/Math.max(dt,.001);
-    if(u>=1){mode='still';setPose('sit');towerSet('towerWatch','足場で周囲を見渡す',5);startGesture('watch');}
+    if(u>=1){mode='still';setPose('sit');towerSet('towerGroom','足場で毛づくろい',6);startGesture('groom');}
     return;
   }
-  if(action==='towerGroom'&&u>=1){setPose('sit');towerSet('towerNap','足場で休む',7);return;}
+  if(action==='towerGroom'&&u>=1){
+    setPose('down');towerSet('towerNap','足場で休む',18);return;
+  }
   if(action==='towerWatch'||action==='towerNap'){
     if(towerPending||towerRemove||lifeIntent||needs.water<48||needs.sat<47||Math.max(litter.urge,litter.bowel)>=70){towerLabDescend();return;}
-    if(u>=1&&action==='towerWatch'&&Math.random()<.25){
+    if(u>=1&&action==='towerWatch'&&!towerNapWanted&&Math.random()<.32&&towerLabWalk())return;
+    if(u>=1&&action==='towerWatch'&&!towerNapWanted&&Math.random()<.35){
       setPose('sit');towerSet('towerGroom','足場で毛づくろい',4);startGesture('groom');return;
     }
-    if(u>=1&&action==='towerWatch'&&(towerNapWanted||Math.random()<.62)){
-      setPose('down');towerSet('towerNap','高い足場でひと休み',9);return;
+    if(u>=1&&action==='towerWatch'){
+      setPose('down');towerSet('towerNap','高い足場でひと休み',19);return;
     }
     if(u>=1)towerLabDescend();
   }
 }
 function towerLabWalk(){
   if(towerLab.level!==2||!['towerWatch','towerNap'].includes(lifeAction))return false;
-  const [x,z]=towerLabPoint(2),heading=towerLabHeading(true);
-  const dx=Math.sin(heading)*.26,dz=Math.cos(heading)*.26;
+  const [x,z]=towerLabPoint(2),dx=.38,dz=0;
   const end=(posX-x)*dx+(posZ-z)*dz>0?-1:1;
   towerFrom=[posX,posZ];towerTo=[x+end*dx,z+end*dz];
-  yaw=targetYaw=towerLabHeading(end>0);setPose('stand');
+  yaw=targetYaw=end*Math.PI/2;setPose('stand');
   towerSet('towerWalk','足場の中を歩く',1.18);
   return true;
 }
@@ -143,12 +149,11 @@ function towerLabMesh(quad){
       for(let j=0;j<8;j++)quad(ring(a,h*j/8),ring(a,h*(j+1)/8),ring(b,h*(j+1)/8),ring(b,h*j/8),j%2?'#bca581':'#a98e6c');
     }
   }
-  plank(.1,0,.12,1.74,.83,.12,'#b49776','#92745d');
-  post(-.83,.12,.75);post(.9,-.25,1.60);
-  plank(-.77,0,.82,.9,.77,.13,'#aec0a0','#819477');
-  plank(.88,0,1.66,1.05,.83,.15,'#c6d4b8','#91a484');
-  plank(.88,-.77,1.75,1.05,.06,.10,'#abbd9a','#91a484');
-  plank(1.88,0,1.75,.05,.73,.10,'#abbd9a','#91a484');
+  plank(.45,0,.12,2.72,1.55,.12,'#b49776','#92745d');
+  post(-.75,.59,.69);post(2.85,-.88,1.51);post(2.85,.88,1.51);
+  plank(TowerLab.decks[1][0],0,.82,.68,.85,.13,'#aec0a0','#819477');
+  plank(TowerLab.decks[2][0],0,1.66,1.03,1.54,.15,'#c6d4b8','#91a484');
+  plank(3.1,0,1.75,.05,1.54,.10,'#abbd9a','#91a484');
 }
 function towerLabDialog(){
   const panel=habitatEditor('キャットタワー試作');

@@ -5,7 +5,8 @@ function furnitureWait(){
   $('layoutNotice').textContent=message;
 }
 function furnitureInUse(group){
-  if(group==='shelter')return shelterBusy()||lifeNext==='shelterInspect'||companions.some(a=>a.action==='hide');
+  if(group==='shelter')return !tunnel.main&&(shelterBusy()||lifeNext==='shelterInspect');
+  if(group==='tunnel')return tunnelReserved();
   if(group==='tower')return towerBusy()||lifeNext==='towerPrep';
   if(group==='bed')return (bedNearby()&&(['rest',...relaxActions].includes(lifeAction)))||
     (lifeAction==='move'&&lifeNext==='rest'&&lifeDestination&&distance(lifeDestination,stations.rest)<.2)||
@@ -21,7 +22,7 @@ function furnitureChanged(message){
   roomKey='';collectionRefresh();saveWrite();draw();
 }
 function collectionStore(group){
-  if(!['shelter','tower','bed','scratch','toy'].includes(group))return false;
+  if(!['shelter','tunnel','tower','bed','scratch','toy'].includes(group))return false;
   if(furnitureInUse(group)){furnitureWait();return false;}
   if(group==='shelter')shelterType='none';
   else roomOptions[group]=false;
@@ -40,6 +41,21 @@ function furnitureFindSpot(draft,old,key){
   }
   draft[key]=original;
   return error;
+}
+function tunnelPlacement(){
+  if(roomOptions.tunnel)return true;
+  if(shelterBusy()||towerBusy()){furnitureWait();return false;}
+  const old=layoutRead(),draft=layoutRead();
+  roomOptions.tunnel=true;
+  const error=layoutValidate(draft,old,['tunnel'])&&furnitureFindSpot(draft,old,'tunnel');
+  if(error){roomOptions.tunnel=false;furnitureChanged(error);return false;}
+  layoutWrite(draft);
+  const occupants=[...[{x:posX,z:posZ}],...companions];
+  if(tunnelObstacle().some(o=>occupants.some(cat=>distance(o,[cat.x,cat.z])<o[2]))){
+    roomOptions.tunnel=false;layoutWrite(old);furnitureWait();return false;
+  }
+  furnitureChanged('布製トンネルを設置しました。');
+  return true;
 }
 function towerPlacement(enabled){
   if(!enabled)return collectionStore('tower');
@@ -107,8 +123,13 @@ function roomTrialDialog(){
     ['タワーへ飛び乗る',()=>towerLabRequest(true)],
     ['タワーから飛び降りる',()=>{if(!towerBusy())return false;towerLabDescend();return true;}],
     ['台の上を歩く',()=>towerLabWalk()],
-    ['トンネルへ入る',()=>shelterType==='tunnel'&&shelterRequest()],
-    ['トンネルから出る',()=>{if(shelterType!=='tunnel'||!shelterBusy())return false;tunnelLeave();return true;}],
+    ['トンネルへ入る',()=>{
+      const id=rows[Number(choice.value)]?.id;
+      if(id===catMainId())return tunnelRequest();
+      const cat=companions.find(a=>a.id===id);
+      return !!cat&&companionTunnelRequest(cat);
+    }],
+    ['トンネルから出る',()=>{if(!tunnel.main||!shelterBusy())return false;tunnelLeave();return true;}],
   ];
   function trialMotion(action){
     const id=rows[Number(choice.value)]?.id;

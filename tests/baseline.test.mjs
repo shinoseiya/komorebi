@@ -22,6 +22,7 @@ test('Ver.79 model, poses, recordings, save structure, aging and breeding are pr
       .replace('const expression=lifeActive?playFaceAmount(catDrawId||catMainId()):0;','')
       .replace(',expression*.83,lifeActive?playAlert(catDrawId||catMainId()):0','')
       .replace(/^   if\(relaxCurl<\.06[^\n]*\n/m,'')
+      .replace(/  if\(lifeActive&&lifeAction==='scratch'&&l.front\)\{\n[\s\S]*?\n  \}/,"  if(lifeActive&&lifeAction==='scratch'&&l.front){let a=lifeEnvelope(),k=.5+.5*Math.sin(lifeElapsed*6+(l.side===1?Math.PI:0));fy+=a*(Math.min(.60,(.428*SCRATCH_Y)/catScale-.09)+.055*k);z+=a*(.36+.055*k);}")
       .replace('+.036*expression','').replace('+.11*expression','')
       .replace("if(toyType==='kickDoll')beat*=playKickPulse(lifeElapsed);",'')
       .replace('-(towerAir>0?.18*towerLab.flight.extend:0)','')

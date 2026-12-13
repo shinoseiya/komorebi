@@ -109,20 +109,60 @@
       check(collectionEquip('kickDoll')&&toyKind()==='yarn','けりぐるみと既存の抱え込み');
       check(collectionEquip('bedPlatform')&&Math.abs(bedSurface(...stations.rest)-.332)<.001,'低い台の接地高さ');
       check(collectionEquip('tunnel'),'トンネルを設置して両端の通路を検証');
+      check(shelterType!=='none'&&roomOptions.tunnel,'隠れ家とトンネルを同時設置');
+      const both=saveSnapshot();
+      const legacyTunnel=structuredClone(both);
+      legacyTunnel.room.shelterType='tunnel';
+      legacyTunnel.room.layout.shelter=legacyTunnel.room.layout.tunnel;
+      delete legacyTunnel.room.layout.tunnel;
+      delete legacyTunnel.room.options.tunnel;
+      const migrated=validateSave(legacyTunnel);
+      check(migrated.room.options.tunnel&&migrated.room.shelterType==='none'&&
+        equals(migrated.room.layout.tunnel,both.room.layout.tunnel),'旧トンネルを独立した家具に移行');
+      check(collectionStore('shelter')&&roomOptions.tunnel&&collectionEquip(both.room.shelterType),'トンネルを残して隠れ家を収納・再設置');
+      check(collectionStore('tunnel')&&shelterType!=='none'&&collectionEquip('tunnel'),'隠れ家を残してトンネルを収納・再設置');
+      saveApply(both);
+      check(roomOptions.tunnel&&shelterType!=='none','再読み込みで両方を復元');
+      const normalTraits=activeTraits,normalScale=catScale;
+      activeTraits={...normalTraits,size:1.06,body:1.14,face:1.10,ear:1.18};
+      catScale=1.06;deform();
+      let largestSection=0;
+      for(let i=0;i<P.length;i+=3){
+        const width=P[i]/tunnelInnerRadius,height=Math.max(0,P[i+1]-tunnelShoulder)/tunnelInnerRise;
+        largestSection=Math.max(largestSection,Math.hypot(width,height));
+      }
+      activeTraits=normalTraits;catScale=normalScale;
+      check(largestSection<1,'大型個体の頭・耳・胴体が開口形状に収まる '+largestSection.toFixed(3));
+      $('multiName').value='トンネルの試験猫';
+      check(multiAdopt(),'同時利用を調べる猫を迎える');
+      const visitor=companions.at(-1);
+      [visitor.x,visitor.z]=tunnelPoint(tunnelStage);
+      [posX,posZ]=shelterWorld(shelter.inside);
+      shelterInside=true;shelterSet('shelterRest','同時利用の試験',25);
+      companionTunnelEnter(visitor);
+      check(visitor.action==='tunnelVisit','主猫が隠れ家にいる間に別の猫がトンネルへ進入');
+      check(!collectionStore('tunnel')&&!collectionStore('shelter'),'利用中は各家具を収納しない');
+      let visitorHidden=false;
+      for(let i=0;i<420&&visitor.action==='tunnelVisit';i++){
+        simStep79(.05);visitorHidden||=!!visitor.tunnelVisit?.hidden;
+      }
+      check(visitorHidden&&shelterInside&&visitor.action!=='tunnelVisit','隠れ家の猫を維持したまま同居猫が退出');
+      saveApply(both);
       const oldRandomPlay=Math.random;
       try{
         Math.random=()=>.5;
         for(const side of [1,-1]){
-          tunnel.side=side;
-          [posX,posZ]=tunnelPoint(side*(tunnelLength+1.19));
+          tunnel.main=true;tunnel.side=side;
+          [posX,posZ]=tunnelPoint(side*tunnelStage);
           yaw=targetYaw=tunnelHeading(side);
           beginLife('shelterInspect','トンネルの試験');
           let hidden=false;
           for(let i=0;i<480&&shelterBusy();i++){simStep79(.05);hidden||=tunnel.hidden;}
-          check(hidden&&!shelterBusy()&&(shelterLocal([posX,posZ])[0]-shelter.x)*side<0,'トンネルの反対側へ退出 '+side);
+          check(hidden&&!shelterBusy()&&distance([posX,posZ],tunnelPoint(-side*tunnelStage))<.1,'トンネルの反対側へ退出 '+side);
           check(pointClear([posX,posZ]),'トンネル退出後の位置');
         }
       }finally{Math.random=oldRandomPlay;}
+      check(collectionStore('tunnel'),'タワー検証前にトンネルを収納');
       shelterType='none';
       $('shelterType').value='none';
       Object.assign(needs,{energy:90,water:88,sat:85});
@@ -144,6 +184,8 @@
       check(!collectionStore('tower'),'猫が乗っている間はタワーを収納できない');
       check(towerLabWalk(),'台上の短距離歩行');
       for(let i=0;i<40;i++)simStep79(.05);
+      for(let i=0;i<150;i++)simStep79(.05);
+      check(towerLab.level===2&&lifeAction==='towerNap'&&lifeDuration>=18,'最上段で長めに伏せて休む');
       towerLabDescend();
       for(let i=0;i<220&&towerBusy();i++)simStep79(.05);
       check(!towerBusy()&&towerLab.level===0&&pointClear([posX,posZ]),

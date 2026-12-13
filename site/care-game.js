@@ -278,7 +278,14 @@ function careTick(){
 }
 function careOnboarding(){
   const first=$('careWelcome');
-  if(first)first.hidden=!habitatFirstRun;
+  if(!first)return;
+  first.hidden=!habitatFirstRun;
+  const art=first.querySelector('.careWelcomeArt');
+  if(!habitatFirstRun||!art||art.dataset.requested)return;
+  art.dataset.requested='true';
+  art.addEventListener('load',()=>{art.hidden=false;},{once:true});
+  art.addEventListener('error',()=>{art.hidden=true;},{once:true});
+  art.src='./assets/title.webp';
 }
 function careDrawDiagnostics(){
   if(!careDebugVisible)return;
