@@ -290,10 +290,10 @@ function habitatInteriorDialog(){
     if(!saveWrite()){habitatState=previous;return '内装を保存できませんでした。';}
   });
 }
-function habitatPreview(image,previewCoat,traits){
+function habitatPreview(image,previewCoat,traits,angle=.58){
   const old={coat,activeTraits,posX,posZ,yaw,lifeActive,zoom};
   try{
-    coat=previewCoat;activeTraits=traits;posX=posZ=0;yaw=.58;lifeActive=false;zoom=.95;
+    coat=previewCoat;activeTraits=traits;posX=posZ=0;yaw=angle;lifeActive=false;zoom=.95;
     recolor();draw(true);
     image.src=canvas.toDataURL('image/jpeg',.65);
   }finally{
@@ -590,17 +590,26 @@ function appearanceTrial(r){
   const color=habitatSelect(panel.form,'毛色・模様',CatAppearance.coats);
   const fur=habitatSelect(panel.form,'毛の長さ',['短毛','中毛','長毛']);
   const rare=habitatSelect(panel.form,'繁殖限定の外見',['通常',...CatAppearance.rare]);
+  const white=habitatSelect(panel.form,'白毛の割合',['少ない','やや少ない','標準','やや多い','多い'],2);
+  const angle=habitatSelect(panel.form,'見る方向',['正面','横','背面','斜め'],3);
+  const shuffle=document.createElement('button');
+  shuffle.type='button';
+  shuffle.textContent='模様を変える';
+  panel.form.append(shuffle);
+  let seed=traitSeed(crypto.randomUUID());
   const image=document.createElement('img');
   image.alt='試験中の猫の外見';
   panel.form.append(image);
   let traits;
   const show=()=>{
     traits=CatAppearance.candidate(r.main?lifetime.traits:r.a.traits,Object.keys(CatAppearance.presets)[Number(style.value)],
-      {color:Number(color.value),fur:Number(fur.value)},Math.random);
+      {color:Number(color.value),fur:Number(fur.value),white:Number(white.value)},Math.random);
     traits.appearance.rare=Number(rare.value);
-    habitatPreview(image,0,traits);
+    traits.seed=seed;
+    habitatPreview(image,0,traits,[0,Math.PI/2,Math.PI,.58][Number(angle.value)]);
   };
-  style.onchange=color.onchange=fur.onchange=rare.onchange=show;
+  style.onchange=color.onchange=fur.onchange=rare.onchange=white.onchange=angle.onchange=show;
+  shuffle.onclick=()=>{seed=traitSeed(crypto.randomUUID());show();};
   panel.open(()=>{
     if(breeding.pending)return '出産を待ってから外見を変更してください。';
     const genome=geneFounder(r.id,traits,0,r.personality);

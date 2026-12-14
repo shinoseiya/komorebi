@@ -192,6 +192,9 @@
       for(let i=0;i<40;i++)simStep79(.05);
       for(let i=0;i<150;i++)simStep79(.05);
       check(towerLab.level===2&&lifeAction==='towerNap'&&lifeDuration>=18,'最上段で長めに伏せて休む');
+      const ageBeforeTowerCheck=ageMonths;
+      ageMonths=180;
+      check(!towerEligible() && towerLab.level===2,'15歳になっても台から強制移動しない');
       towerLabDescend();
       for(let i=0;i<220&&towerBusy();i++)simStep79(.05);
       check(!towerBusy()&&towerLab.level===0&&pointClear([posX,posZ]),
@@ -204,7 +207,9 @@
       const sidePose=window.__test.relaxCheck();
       check(sidePose.finite&&Math.abs(sidePose.roll)>1.2&&sidePose.curl<.1&&sidePose.floor>=-.04,'横寝は丸寝と独立し床面に接地');
       saveApply(playSetup);
-      log('直接遊び・けりぐるみ・低い台・トンネルの両端・試作タワーの段階跳躍');
+      check(!towerLabRequestPrimary(), '15歳以上の新規登頂を拒否');
+      ageMonths=ageBeforeTowerCheck;
+      log('直接遊び・けりぐるみ・低い台・トンネルの両端・タワーの段階跳躍と15歳での降下');
       const oldSave = saveSnapshot();
       oldSave.habitat = {...oldSave.habitat,version:1,mat:'warm',furniture:{kotatsu:{installed:true,on:true}}};
       oldSave.cat.position = oldSave.room.layout.shelter.slice();
@@ -357,11 +362,25 @@
 
       $('multiName').value = '試験の同居猫';
       check(multiAdopt(), '2頭目を迎える');
-      breedRefresh();
-      $('breedParent').value = catMainId();
-      check(breedMeet(), '繁殖相手を選択');
+      $('k68cats').querySelector('[data-id="'+catMainId()+'"]').click();
+      Array.from($('k68catcontent').querySelectorAll('button')).find(b=>b.textContent==='繁殖相手を探す').click();
+      check(!$('breedPanel').hasAttribute('data-khidden')&&!document.body.classList.contains('k68-dev'), 'プロフィールから通常の繁殖画面を開く');
+      const oldAge=ageMonths,oldHealth=health;
+      ageMonths=8;breedRefresh();
+      check($('breedMeet').disabled && $('breedStatus').textContent.includes('年齢'), '年齢が足りない理由の表示');
+      ageMonths=oldAge;health=55;breedRefresh();
+      check($('breedMeet').disabled && $('breedStatus').textContent.includes('体調'), '体調が足りない理由の表示');
+      health=oldHealth;breedRefresh();
+      $('breedMeet').click();
+      check($('breedChoice').options.length===3,'繁殖相手の候補3匹');
+      $('breedChoice').value='2';$('breedChoice').dispatchEvent(new Event('change'));
+      $('breedPreview').click();
+      check($('habitatDialog').querySelector('img')?.src.startsWith('data:image/jpeg'),'繁殖相手のモデルプレビュー');
+      $('habitatDialog').close();
       $('breedName').value = '試験の子猫';
-      check(breedStart(), '繁殖開始');
+      $('breedStart').click();
+      check(breeding.pending?.mate.name==='あずき','選んだ相手との繁殖開始');
+      $('k68close').click();
       const pendingId = breeding.pending.childId;
       $('k68photo').click();
       const backup = saveSnapshot();
@@ -369,6 +388,9 @@
       check(photoCapture()?.src.startsWith('data:image/jpeg'), 'JPEG撮影');
       log('2頭目の迎え入れ・繁殖開始・アルバムとJPEG生成');
 
+      const older=absenceModel(backup,24*3600000).data;
+      check(older.relations[0].bond>backup.relations[0].bond && older.relations[0].livedTogether>=86400,
+        '不在期間を猫同士の親密度に反映');
       const transfer = new DataTransfer();
       transfer.items.add(new File([JSON.stringify(backup)], 'test-ver79.json', { type: 'application/json' }));
       saveApply({ ...backup, companions: [], album78: [], breeding: { ...backup.breeding, pending: null } });

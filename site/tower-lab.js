@@ -54,7 +54,7 @@ function towerLabUpdate(dt){
   towerAir=0;
   if(action==='towerPrep'&&u>=1){
     if(towerLab.level===0&&(!towerEligible()||!towerLabClear())){towerReset();lifeAction='idle';beginLife('watch','台から離れて様子を見る');return;}
-    if(towerLab.level===1&&(towerPending||towerRemove||lifeIntent||needs.water<40||needs.sat<35)){
+    if(towerLab.level===1&&(!towerAgeWeight(ageMonths)||towerPending||towerRemove||lifeIntent||needs.water<40||needs.sat<35)){
       towerLabDescend();return;
     }
     towerLabStart(towerLab.level+1);return;
@@ -74,7 +74,7 @@ function towerLabUpdate(dt){
     if(towerLab.level===0){
       const next=towerPending;towerReset();lifeAction='idle';towerCooldown=28;
       if(next)next();else beginLife('watch','床に戻る');
-    }else if(towerLab.ascending&&towerLab.level===1&&!towerPending&&!towerRemove){
+    }else if(towerLab.ascending&&towerLab.level===1&&towerAgeWeight(ageMonths)>0&&!towerPending&&!towerRemove){
       setPose('down');towerSet('towerPrep','最上段を見上げる',.62);
     }else if(towerLab.ascending&&towerLab.level===2){
       yaw=targetYaw=TowerLab.angle;

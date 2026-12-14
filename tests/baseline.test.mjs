@@ -32,6 +32,7 @@ test('Ver.79 model, poses, recordings, save structure, aging and breeding are pr
       .replace('if(appearanceBase){x+=appearanceBase[k];y+=appearanceBase[k+1];z+=appearanceBase[k+2];}','')
       .replace(" const appearanceTail=activeTraits.tail*[1,.63,.36][activeTraits.appearance?.tailShape??0];\n",'')
       .replaceAll('appearanceTail','activeTraits.tail')
+      .replace('catCohabitationOffline(d,raw,hours,from);','')
       .replace('care:careStateSnapshot(),','')
       .replace('function saveSnapshotPrimary()','function saveSnapshot()')
       .replace(',items:furnitureSave()','')

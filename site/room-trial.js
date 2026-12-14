@@ -113,7 +113,24 @@ function roomTrialDialog(){
   panel.form.append(status);
   const rows=catSocialRows();
   const choice=habitatSelect(panel.form,'猫',rows.map(r=>careRow(r.id)?.name??r.id));
+  const ageOptions=[2,4,8,24,84,120,144,168,180];
+  const towerAge=habitatSelect(panel.form,'年齢を試す',ageOptions.map(m=>ageText(m)),3);
+  const relationship=document.createElement('p');
+  relationship.textContent=catRelationSnapshot().map(r=>r.ids.map(id=>rows.find(cat=>cat.id===id)?.name??id).join(' × ')+' ／ 親密度 '+r.bond.toFixed(1)+' ／ 同居 '+((r.livedTogether??0)/3600).toFixed(1)+'時間').join('、');
+  panel.form.append(relationship);
   const commands=[
+    ['選択した猫に年齢を適用',()=>{
+      const id=rows[Number(choice.value)]?.id;
+      const months=ageOptions[Number(towerAge.value)];
+      if(id===catMainId()){ageMonths=months;if(!towerBusy()){catScale=calcScale();syncApproaches();}return true;}
+      const cat=companions.find(a=>a.id===id);
+      if(!cat)return false;
+      cat.ageMonths=months;
+      return true;
+    }],
+    ['親密度を低くする',()=>{for(const pair of catRelations)pair.bond=20;return catRelations.length>0;}],
+    ['親密度を高くする',()=>{for(const pair of catRelations)pair.bond=85;return catRelations.length>0;}],
+    ['同居を3日進める',()=>{for(const pair of catRelations)CatCohabitation.accrue(pair,3*86400);return catRelations.length>0;}],
     ['子猫を迎える',trialRoomKitten],
     ['選択した猫の外見を試す',()=>{appearanceTrial(careRow(rows[Number(choice.value)]?.id));return true;}],
     ['家具を解禁する',()=>{for(const item of collectionItems)collectionOwned.add(item.id);collectionRefresh();saveWrite();return true;}],

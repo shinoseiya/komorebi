@@ -52,7 +52,7 @@ const CatAppearance=(()=>{
   }
   return {coats,rare,presets,odds,normalize,founder,alleles,express,inherit,candidate};
 })();
-if(typeof module!=='undefined')module.exports=CatAppearance;
+if(typeof module!=='undefined')module.exports={...CatAppearance,calicoColor};
 
 const appearanceSurfaces=new WeakMap();
 function appearanceSurface(traits){
@@ -80,7 +80,27 @@ function appearanceSurface(traits){
   appearanceSurfaces.set(traits,delta);
   return delta;
 }
-function appearanceColor(a,r,g,b,x,y,z){
+function calicoColor(a,x,y,z,seed){
+  const smooth=(start,end,value)=>{const t=Math.max(0,Math.min(1,(value-start)/(end-start)));return t*t*(3-2*t);};
+  const phase=(seed%4093)*.017;
+  const side=(seed%2?1:-1)*x;
+  const ripple=.065*Math.sin(8*x+4*z+phase)+.055*Math.sin(11*z-3*y+phase*1.7);
+  const crown=smooth(.45,.81,z)*smooth(1.12,1.49,y);
+  const saddle=smooth(.49,.88,y)*(1-smooth(.35,.83,z));
+  const rear=smooth(.88,1.26,-z);
+  const flank=saddle*(.60+.26*Math.sin(z*3.8+5*side+phase)+.14*Math.cos(z*8-y*7+phase));
+  const field=Math.max(crown,flank,rear*.92);
+  const boundary=.34+a.white*.072+ripple;
+  const pigment=smooth(boundary-.045,boundary+.055,field);
+  const division=side+.21*Math.sin(3.7*z+phase)*(1-crown)+.11*Math.cos(6*y-4*z+phase);
+  const orange=smooth(-.028,.035,division);
+  const shade=.96+.04*Math.cos(14*z+8*x+phase);
+  const white=[244,239,229],ginger=a.rare===4?[205,166,138]:[181,100,48];
+  const dark=a.rare===4?[151,144,153]:[57,46,43];
+  return white.map((base,i)=>base*(1-pigment)+(dark[i]*(1-orange)+ginger[i]*orange)*shade*pigment);
+}
+function appearanceColor(a,r,g,b,x,y,z,seed){
+  if(a.rare===4||a.color===12&&!a.rare)return calicoColor(a,x,y,z,seed);
   if(a.color===-1&&!a.rare)return null;
   const palette=[[215,139,65],[158,157,159],[235,202,150],[217,196,174],[241,237,226],
     [48,45,47],[131,138,146],[150,117,75],[53,48,51],[217,139,65],[150,117,75],[155,157,162],
@@ -92,7 +112,7 @@ function appearanceColor(a,r,g,b,x,y,z){
   const texture=.78+(r*.3+g*.5+b*.2)/950-(stripes?.24*smooth(.25,.8,wave)*(a.mark+2)/4:0);
   const patch=Math.sin(z*6+x*7)+.55*Math.cos(y*7-x*5);
   let ink=c;
-  if(a.color>=12||a.rare===4)ink=patch>.37?[188,113,66]:patch<-.46?[71,61,59]:c;
+  if(a.color>=12)ink=patch>.37?[188,113,66]:patch<-.46?[71,61,59]:c;
   const socks=(1-smooth(.14+a.white*.045,.26+a.white*.045,y))*smooth(.05,.15,Math.abs(x));
   const bib=smooth(.26-a.white*.065,.64-a.white*.065,z)*smooth(.24,.49,y)*(1-smooth(.92,1.18,y));
   const white=Math.max(socks,bib)*((a.color>=8&&a.color<=11)?1:a.white*.16);
