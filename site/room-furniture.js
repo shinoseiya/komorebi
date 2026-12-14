@@ -25,7 +25,7 @@ const Furniture = (() => {
     return raw.slice(0,64).filter(item=>{
       if(!item || !/^f-[a-z0-9-]{1,70}$/.test(item.id) || ids.has(item.id) ||
         !Object.values(groups).some(kinds=>kinds.includes(item.kind)) ||
-        !Array.isArray(item.p)||item.p.length!==2||!item.p.every(v=>Number.isFinite(v)&&Math.abs(v)<=20)) return false;
+        !Array.isArray(item.p)||item.p.length!==2||!item.p.every(v=>Number.isFinite(v)&&Math.abs(v)<=30)) return false;
       const key=group(item.kind);
       if((slots[key]||0)>=limits[key])return false;
       ids.add(item.id);slots[key]=(slots[key]||0)+1;
@@ -303,7 +303,7 @@ function furnitureAccessError(origin){
     let accessible;
     if(kind==='tower')accessible=furnitureWith(item,()=>reachable(towerLabPoint(0)));
     else if(kind==='tunnel'||kind==='shelter')accessible=furnitureWith(item,()=>companionTunnelSides().every(
-      side=>tunnelMouthClear(side)&&reachable(tunnelPoint(side*tunnelStage))));
+      side=>tunnelMouthClear(side)&&reachable(tunnelPoint(side*tunnelReach()))));
     else if(kind==='litter')accessible=[-1,1].some(side=>reachable([x+side*(litter.hx+1.2),z+litter.turnRadius]));
     else if(kind==='scratch')accessible=furnitureWith(item,()=>reachable([x-scratchDistance(),z]));
     else if(kind==='rest')accessible=reachable([x,z]);

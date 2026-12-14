@@ -34,6 +34,9 @@ test('Ver.79 model, poses, recordings, save structure, aging and breeding are pr
       .replaceAll('appearanceTail','activeTraits.tail')
       .replace('catCohabitationOffline(d,raw,hours,from);','')
       .replace('care:careStateSnapshot(),','')
+      .replace('progression:structuredClone(progression),','')
+      .replace("if(collectionPoints<Progression.fees.breeding){$('breedStatus').textContent='繁殖には150 pt必要です。';return false;}",'')
+      .replace("collectionPoints-=Progression.fees.breeding;if(!saveWrite()){breeding.pending=null;collectionPoints+=Progression.fees.breeding;$('breedStatus').textContent='保存できなかったため繁殖を取り消しました。';return false;}",'')
       .replace('function saveSnapshotPrimary()','function saveSnapshot()')
       .replace(',items:furnitureSave()','')
       .replace('let layout=layoutRead(false);','let layout=layoutRead();')
@@ -44,5 +47,5 @@ test('Ver.79 model, poses, recordings, save structure, aging and breeding are pr
       .replace(/^  if\(lifeActive&&l.front&&l.side===-1\)\{const strike=carePawWeight[^\n]+\n/m,'');
     assert.equal(createHash('sha256').update(originalParts).digest('hex'), expected);
   }
-  assert.match(scripts[1], /const SAVE_KEY='komorebi\.progress\.v61'.*SAVE_SCHEMA=6/);
+  assert.match(scripts[1], /const SAVE_KEY='komorebi\.progress\.v61'.*SAVE_SCHEMA=7/);
 });

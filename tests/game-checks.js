@@ -32,6 +32,7 @@
       log('内蔵音源81件・Web Audioの開始・オン時の鳴き声');
       window.__pauseTest = true;
 
+      check(collectionPoints===30,'新規開始前は30pt');
       const oldMainId = catMainId();
       $('careWelcomeStart').click();
       const dialog = $('habitatDialog');
@@ -59,6 +60,12 @@
         saveApply(beforeKitten);
         log('試験保存の分離・初回の再読み込み・子猫を迎える');
       }
+      const firstDay=saveSnapshot(), firstBalance=collectionPoints;
+      progressionSync(true);
+      check(collectionPoints===firstBalance&&progression.earned.includes('visit'),'同日に起動扱いを繰り返しても加算しない');
+      check(!collectionBuy('tunnel')&&collectionPoints===firstBalance,'解禁前の購入を拒否');
+      const legacyProgress=structuredClone(firstDay);delete legacyProgress.progression;legacyProgress.schema=6;
+      check(validateSave(legacyProgress).collection.points===30,'旧残高は初期額に切り替える');
       const profile = saveSnapshot();
       check(renameResident(oldMainId,'小春') && catMainId()===oldMainId &&
         equals(lifetime.genome,profile.lifetime.genome), '改名後のIDと遺伝情報');
@@ -80,6 +87,9 @@
       check(habitatState.interior.floor===3 && equals(layoutRead(),setup), '内装セット適用と家具の位置');
       const playSetup=saveSnapshot();
       beginLife('watch','家具の収納を試験');
+      progression.startedAt=Date.now()-3*Progression.DAY;
+      collectionPoints=1000;
+      check(collectionBuy('box')&&collectionEquip('box'),'3日で隠れ家を交換し設置');
       const hideout=shelterType;
       if(hideout!=='none'){
         check(collectionStore('shelter')&&!shelterObstacle().length&&collectionOwned.has(hideout),'隠れ家の収納、衝突の解除、所有の維持');
@@ -110,7 +120,8 @@
       playPointerEvent('pointerup',ballX+37,ballY+12);
       check(Math.hypot(toyVX,toyVZ)>.1,'ボールをなぞると転がる');
       playToolStop();
-      collectionPoints=50;
+      progression.startedAt=Date.now()-180*Progression.DAY;
+      collectionPoints=1000;
       for(const id of ['kickDoll','bedPlatform','tunnel'])check(collectionBuy(id),'新しい持ち物 '+id);
       check(collectionEquip('kickDoll')&&toyKind()==='yarn','けりぐるみと既存の抱え込み');
       check(collectionEquip('bedPlatform')&&Math.abs(bedSurface(...stations.rest)-.332)<.001,'低い台の接地高さ');
@@ -140,9 +151,10 @@
       activeTraits=normalTraits;catScale=normalScale;
       check(largestSection<1,'大型個体の頭・耳・胴体が開口形状に収まる '+largestSection.toFixed(3));
       $('multiName').value='トンネルの試験猫';
-      check(multiAdopt(),'同時利用を調べる猫を迎える');
+      const beforeAdopt=collectionPoints;
+      check(multiAdopt()&&collectionPoints===beforeAdopt-200,'同時利用を調べる猫を200ptで迎える');
       const visitor=companions.at(-1);
-      [visitor.x,visitor.z]=tunnelPoint(tunnelStage);
+      [visitor.x,visitor.z]=tunnelPoint(tunnelReach());
       [posX,posZ]=shelterWorld(shelter.inside);
       shelterInside=true;shelterSet('shelterRest','同時利用の試験',25);
       companionTunnelEnter(visitor);
@@ -159,12 +171,12 @@
         Math.random=()=>.5;
         for(const side of [1,-1]){
           tunnel.main=true;tunnel.side=side;
-          [posX,posZ]=tunnelPoint(side*tunnelStage);
+          [posX,posZ]=tunnelPoint(side*tunnelReach());
           yaw=targetYaw=tunnelHeading(side);
           beginLife('shelterInspect','トンネルの試験');
           let hidden=false;
           for(let i=0;i<480&&shelterBusy();i++){simStep79(.05);hidden||=tunnel.hidden;}
-          check(hidden&&!shelterBusy()&&distance([posX,posZ],tunnelPoint(-side*tunnelStage))<.1,'トンネルの反対側へ退出 '+side);
+          check(hidden&&!shelterBusy()&&distance([posX,posZ],tunnelPoint(-side*tunnelReach()))<.1,'トンネルの反対側へ退出 '+side);
           check(pointClear([posX,posZ]),'トンネル退出後の位置');
         }
       }finally{Math.random=oldRandomPlay;}
@@ -354,13 +366,15 @@
       check(layoutValidate(prior, prior) === '', '既存配置の妥当性');
       const rug = { ...prior, rug: [0, 12] };
       check(layoutCommit(rug) === '' && equals(layoutRead().rug, rug.rug), '拡張した床へじゅうたんを移動');
-      const item = Object.values(collectionById).find(item => !collectionOwned.has(item.id));
+      progression.startedAt=Date.now()-Progression.months(1)*Progression.DAY;
+      const item = Object.values(collectionById).find(item => !item.season&&!item.arrival&&!collectionOwned.has(item.id)&&!shopLock(item));
       check(item, '購入対象の家具');
       collectionPoints = Math.max(collectionPoints, item.cost);
       check(collectionBuy(item.id) && collectionOwned.has(item.id), '家具の購入');
       log('給餌・トイレ掃除・模様替えキャンセル・じゅうたん移動・家具購入');
 
       $('multiName').value = '試験の同居猫';
+      collectionPoints+=350;
       check(multiAdopt(), '2頭目を迎える');
       $('k68cats').querySelector('[data-id="'+catMainId()+'"]').click();
       Array.from($('k68catcontent').querySelectorAll('button')).find(b=>b.textContent==='繁殖相手を探す').click();
@@ -378,7 +392,9 @@
       check($('habitatDialog').querySelector('img')?.src.startsWith('data:image/jpeg'),'繁殖相手のモデルプレビュー');
       $('habitatDialog').close();
       $('breedName').value = '試験の子猫';
+      const beforeBreed=collectionPoints;
       $('breedStart').click();
+      check(collectionPoints===beforeBreed-150,'繁殖成立時のみ150ptを引く');
       check(breeding.pending?.mate.name==='あずき','選んだ相手との繁殖開始');
       $('k68close').click();
       const pendingId = breeding.pending.childId;
@@ -491,6 +507,60 @@
         '残った猫と記念カード');
       check(saveWrite(), '世代交代後の保存');
       log('世代交代時の生涯記録・アルバム維持');
+      const startState=saveSnapshot();
+      const oldLayout=layoutRead(false), oldSize=baseProgressionBounds[1].xmax-baseProgressionBounds[1].xmin;
+      for(let stage=1;stage<=6;stage++){
+        progression.startedAt=Date.now()-180*stage*Progression.DAY;
+        progressionSync();
+        const snap=saveSnapshot();
+        check(progression.area===stage&&validateSave(snap).progression.area===stage,'拡張と保存 '+stage);
+      }
+      check(progression.area===6&&Math.abs((ROOM_FLOOR.xmax-ROOM_FLOOR.xmin)/oldSize-Math.sqrt(2.2))<1e-6,'36か月まで拡張');
+      check(equals(layoutRead(false),oldLayout),'拡張後も家具の位置を維持');
+      collectionPoints=700;
+      const springOverride=habitatOverride;
+      habitatOverride={...habitatOverride,season:0};habitatTick();
+      const boughtSpring=collectionBuy('springBed');
+      check(boughtSpring&&collectionOwned.has('springBed'),'春の限定家具を交換 '+JSON.stringify([boughtSpring,collectionOwned.has('springBed'),$('collectionNotice').textContent,habitatNow.season]));
+      habitatOverride={...habitatOverride,season:1};habitatTick();
+      check(collectionOwned.has('springBed')&&!!shopLock(collectionById.springBed),'季節外も所持を維持');
+      habitatOverride=springOverride;habitatTick();
+      collectionPoints=700;
+      check(buySpecial('feast')&&progression.pantry.feast===1&&collectionPoints===690,'特別食の購入と在庫');
+      const extended=saveSnapshot();
+      saveApply(extended);
+      check(progression.area===6&&progression.pantry.feast===1&&serveSpecial('feast','main'),'拡張と在庫の復元・消費');
+      check(progression.pantry.feast===0&&!serveSpecial('feast','main'),'在庫の二重消費を防止');
+      check(collectionBuy('towerGrand')&&collectionBuy('tunnelElbow'),'36か月時点の家具を交換');
+      check(!collectionBuy('towerGrand'),'同じ家具を二重購入しない');
+      saveApply({ ...saveSnapshot(), companions:[] });
+      Object.assign(needs,{energy:90,water:88,sat:85});
+      ageMonths=24; catScale=calcScale(); health=100; litter.urge=litter.bowel=0; beginLife('watch','大型タワーを試験');
+      check(collectionEquip('towerGrand'),'大型3段タワーを設置 '+$('collectionNotice').textContent);
+      [posX,posZ]=towerLabPoint(0);
+      yaw=targetYaw=towerLabHeading(true);towerLab.ascending=true;
+      beginLife('towerPrep','3段タワーを試験');
+      for(let i=0;i<260&&towerBusy()&&towerLab.level<3;i++)simStep79(.05);
+      check(towerLab.level===3&&Math.abs(towerY-2.45)<1e-7,'3段目に跳び乗って接地 '+JSON.stringify({level:towerLab.level,towerY,lifeAction,health,catScale,ageMonths}));
+      towerLabDescend();
+      for(let i=0;i<240&&towerBusy();i++)simStep79(.05);
+      check(!towerBusy()&&pointClear([posX,posZ])&&collectionStore('tower'),'3段から床へ降り、収納');
+
+      check(collectionEquip('tunnelElbow'),'L字トンネルの設置 '+$('collectionNotice').textContent);
+      check(tunnelPath().segments.length===2&&tunnelReach()>3.5,'L字の内部経路');
+      const savedRandom=Math.random;
+      try{
+        for(const random of [.5,.1]){
+          Math.random=()=>random;
+          tunnel.main=true;tunnel.side=-1;[posX,posZ]=tunnelPoint(-tunnelReach());yaw=targetYaw=tunnelHeading(-1);
+          beginLife('shelterInspect','L字トンネルを試験');
+          for(let i=0;i<800&&shelterBusy();i++)simStep79(.05);
+          check(!shelterBusy()&&distance([posX,posZ],tunnelPoint((random<.25?-1:1)*tunnelReach()))<.1,'L字トンネルを通過または方向転換して退出');
+        }
+      } finally { Math.random=savedRandom; }
+      saveApply(startState);
+      log('3年時点の拡張・家具購入・特別食保存と使用・3段タワーとL字の経路');
+
       log('PASS');
     } catch (error) {
       log('FAIL ' + error.message);

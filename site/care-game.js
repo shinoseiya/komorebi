@@ -16,7 +16,7 @@ function trustForResidents(amount){
 }
 function trustPlayStart(){trustPlayUntil=time+trustCare.playWindow;}
 function trustPlay(n,dt){
-  if(time<trustPlayUntil&&!document.hidden)trustChange(n,trustCare.playRate*dt);
+  if(time<trustPlayUntil&&!document.hidden){trustChange(n,trustCare.playRate*dt);progressionAward('play');}
 }
 function trustStay(dt){
   if(document.hidden)return;
@@ -175,7 +175,7 @@ function careReact(id,kind,speed=0,seconds=0,credit=0){
   state.load=result.load;
   careLast={id,kind,stage:result.stage};
   if(result.pleasant&&time>=state.until){
-    trustChange(row.needs,trustCare.strokeRate*credit);
+    trustChange(row.needs,trustCare.strokeRate*credit);if(credit>0)progressionAward('touch');
     if(row.action==='attentionAsk'&&credit>0&&time>=(state.trustRequestAt??0)){
       trustChange(row.needs,trustCare.request);
       state.trustRequestAt=time+20;

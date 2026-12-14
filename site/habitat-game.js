@@ -357,7 +357,7 @@ function habitatProfileDialog(first){
   panel.open(()=>{
     if(!first&&!confirm('主猫の外見と遺伝情報を再設定しますか？年齢・生活記録・親密度は引き継がれます。'))return '変更を取り消しました。';
     if(first&&!name.value.trim())return '猫の名前を入力してください。';
-    const previous={name:lifetime.name,traits:lifetime.traits,genome:lifetime.genome,coat};
+    const previous={name:lifetime.name,traits:lifetime.traits,genome:lifetime.genome,coat,progression,collectionPoints};
     const onboarding=habitatFirstRun;
     if(first)lifetime.name=name.value.trim();
     activeTraits=lifetime.traits=traits();
@@ -365,10 +365,10 @@ function habitatProfileDialog(first){
     lifetime.genome=geneFounder(catMainId(),activeTraits,coat,personality);
     $('coat').value=String(coat);
     recolor();
-    if(first)habitatFirstRun=false;
+    if(first){habitatFirstRun=false;progressionFirstVisit();}
     if(!saveWrite()){
       habitatFirstRun=onboarding;
-      ({coat}=previous);
+      ({coat,progression,collectionPoints}=previous);
       Object.assign(lifetime,{name:previous.name,traits:previous.traits,genome:previous.genome});
       activeTraits=lifetime.traits;
       $('coat').value=String(coat);
@@ -550,7 +550,7 @@ function habitatCandidateDialog(){
   panel.apply.textContent='この猫を迎える';
   panel.open(()=>{
     if(!name.value.trim())return '猫の名前を入力してください。';
-    const previous={name:lifetime.name,traits:lifetime.traits,genome:lifetime.genome,coat,personality};
+    const previous={name:lifetime.name,traits:lifetime.traits,genome:lifetime.genome,coat,personality,progression,collectionPoints};
     const t=chosen();
     lifetime.name=name.value.trim();
     activeTraits=lifetime.traits=checkedTraits({...t,appearance:CatAppearance.normalize(t.appearance,false)},catMainId());
@@ -560,12 +560,13 @@ function habitatCandidateDialog(){
     $('coat').value=String(coat);
     $('personality').value=personality;
     habitatFirstRun=false;
+    progressionFirstVisit();
     catScale=calcScale();
     syncApproaches();
     recolor();
     if(!saveWrite()){
       habitatFirstRun=true;
-      ({coat,personality}=previous);
+      ({coat,personality,progression,collectionPoints}=previous);
       Object.assign(lifetime,{name:previous.name,traits:previous.traits,genome:previous.genome});
       activeTraits=lifetime.traits;
       $('coat').value=String(coat);

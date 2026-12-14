@@ -9,8 +9,8 @@ const TowerLab=(()=>{
   const mix=(a,b,t)=>a+(b-a)*t;
   const limit=t=>Math.max(0,Math.min(1,t));
   const ease=t=>{const u=limit(t);return u*u*(3-2*u);};
-  function sample(from,to,t,output={}){
-    const u=limit(t),up=to>from,begin=decks[from][1],end=decks[to][1];
+  function sample(from,to,t,output={},levels=decks){
+    const u=limit(t),up=to>from,begin=levels[from][1],end=levels[to][1];
     const reach=up?ease(u/.68):ease((u-.09)/.83);
     const arc=Math.sin(Math.PI*u);
     output.progress=ease(u);
@@ -25,8 +25,20 @@ const TowerLab=(()=>{
 })();
 const towerLab={level:0,from:0,to:0,ascending:true,speed:1,step:false,
   flight:{pitch:0,extend:0,front:0,hind:0}};
+const tallTowerDecks=[...TowerLab.decks,[3.82,2.45]];
+function towerDecks(){return routeFurnitureDesign('tower')?.levels===3?tallTowerDecks:TowerLab.decks;}
+function towerDesignExtent(){
+  const item=routeFurnitureDesign('tower');
+  return TowerLab.extent(1.55*(item?.width||1),item?.levels===3?5:3.17);
+}
+function towerDesignBlockers(x,z,margin){
+  const result=TowerLab.blockers(x,z,margin);
+  if(routeFurnitureDesign('tower')?.width)for(const block of result)block[2]+=.2;
+  if(towerDecks().length===4)result.push([...TowerLab.point(x,z,3.82,0),1.85+margin]);
+  return result;
+}
 function towerLabPoint(level){
-  return TowerLab.point(tower.x,tower.z,TowerLab.decks[level][0],0);
+  return TowerLab.point(tower.x,tower.z,towerDecks()[level][0],0);
 }
 function towerLabHeading(up){return (up?Math.PI/2:-Math.PI/2)+TowerLab.angle;}
 function towerLabClear(){
@@ -54,18 +66,18 @@ function towerLabUpdate(dt){
   towerAir=0;
   if(action==='towerPrep'&&u>=1){
     if(towerLab.level===0&&(!towerEligible()||!towerLabClear())){towerReset();lifeAction='idle';beginLife('watch','台から離れて様子を見る');return;}
-    if(towerLab.level===1&&(!towerAgeWeight(ageMonths)||towerPending||towerRemove||lifeIntent||needs.water<40||needs.sat<35)){
+    if(towerLab.level>0&&(!towerAgeWeight(ageMonths)||towerPending||towerRemove||lifeIntent||needs.water<40||needs.sat<35)){
       towerLabDescend();return;
     }
     towerLabStart(towerLab.level+1);return;
   }
   if(action==='towerUp'||action==='towerDown'){
-    const pose=TowerLab.sample(towerLab.from,towerLab.to,u,towerLab.flight);
+    const pose=TowerLab.sample(towerLab.from,towerLab.to,u,towerLab.flight,towerDecks());
     towerY=pose.y;towerAir=pose.extend;
     posX=playMix(towerFrom[0],towerTo[0],pose.progress);
     posZ=playMix(towerFrom[1],towerTo[1],pose.progress);
     if(u>=1){
-      towerLab.level=towerLab.to;towerY=TowerLab.decks[towerLab.level][1];towerAir=0;
+      towerLab.level=towerLab.to;towerY=towerDecks()[towerLab.level][1];towerAir=0;
       setPose('down');towerSet('towerLand','前足から着地して姿勢を整える',.23);
     }
     return;
@@ -74,9 +86,9 @@ function towerLabUpdate(dt){
     if(towerLab.level===0){
       const next=towerPending;towerReset();lifeAction='idle';towerCooldown=28;
       if(next)next();else beginLife('watch','床に戻る');
-    }else if(towerLab.ascending&&towerLab.level===1&&towerAgeWeight(ageMonths)>0&&!towerPending&&!towerRemove){
+    }else if(towerLab.ascending&&towerLab.level<towerDecks().length-1&&towerAgeWeight(ageMonths)>0&&!towerPending&&!towerRemove){
       setPose('down');towerSet('towerPrep','最上段を見上げる',.62);
-    }else if(towerLab.ascending&&towerLab.level===2){
+    }else if(towerLab.ascending&&towerLab.level===towerDecks().length-1){
       yaw=targetYaw=TowerLab.angle;
       setPose('sit');towerSet('towerWatch','最上段で周囲を見渡す',14);startGesture('watch');
     }else{
@@ -113,9 +125,9 @@ function towerLabUpdate(dt){
   }
 }
 function towerLabWalk(){
-  if(towerLab.level!==2||!['towerWatch','towerNap'].includes(lifeAction))return false;
-  const u=TowerLab.decks[2][0];
-  const [x,z]=towerLabPoint(2);
+  if(towerLab.level!==towerDecks().length-1||!['towerWatch','towerNap'].includes(lifeAction))return false;
+  const u=towerDecks()[towerLab.level][0];
+  const [x,z]=towerLabPoint(towerLab.level);
   const [a,b]=TowerLab.point(tower.x,tower.z,u,.38);
   const end=(posX-x)*(a-x)+(posZ-z)*(b-z)>0?-1:1;
   towerFrom=[posX,posZ];towerTo=TowerLab.point(tower.x,tower.z,u,end*.38);
@@ -158,14 +170,20 @@ function towerLabMesh(quad,cx=tower.x,cz=tower.z){
       }
     }
   }
-  plank(.45,0,.12,2.72,1.55,.12,'#b49776','#92745d');
+  const design=routeFurnitureDesign('tower'),wide=design?.width||1,tall=towerDecks().length===4;
+  const fabric=design?.id==='catTower'?null:design?.color;
+  plank(tall?1.12:.45,0,.12,tall?3.9:2.72,1.55*wide,.12,'#b49776','#92745d');
   const lowerDeck=TowerLab.decks[1][0];
   post(lowerDeck-.39,-.56,.69,4);
   post(lowerDeck-.39,.56,.69,4);
   post(2.85,-.88,1.51);post(2.85,.88,1.51);
-  plank(TowerLab.decks[1][0],0,.82,.68,.85,.13,'#aec0a0','#819477');
-  plank(TowerLab.decks[2][0],0,1.66,1.03,1.54,.15,'#c6d4b8','#91a484');
-  plank(3.1,0,1.75,.05,1.54,.10,'#abbd9a','#91a484');
+  plank(TowerLab.decks[1][0],0,.82,.68,.85*wide,.13,fabric||'#aec0a0','#819477');
+  plank(TowerLab.decks[2][0],0,1.66,1.03,1.54*wide,.15,fabric||'#c6d4b8','#91a484');
+  if(tall){
+    post(4.18,-1,2.30);post(4.18,1,2.30);
+    plank(3.82,0,2.45,1.08,1.54*wide,.15,fabric||'#c6d4b8','#91a484');
+    plank(4.85,0,2.54,.05,1.54*wide,.10,fabric||'#abbd9a','#91a484');
+  }else plank(3.1,0,1.75,.05,1.54*wide,.10,fabric||'#abbd9a','#91a484');
 }
 function towerLabDialog(){
   const panel=habitatEditor('キャットタワー試作');
